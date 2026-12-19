@@ -17,6 +17,9 @@ import { addPantryItem, itemFromCatalog, removePantryItem, updatePantryItem } fr
 import type { FoodTag, NutritionFacts, PantryItem, Unit } from '../types';
 import type { BarcodeFood } from '../openFoodFacts';
 import { BarcodeScanner } from './BarcodeScanner';
+import * as ImagePicker from 'expo-image-picker';
+import { canRecognizeText, recognizeText } from '../../../lib/ml/runner';
+import { parseNutritionLabel } from '../labelParser';
 import { Chips } from './Chips';
 import { usePantryStyles } from './theme';
 
@@ -66,6 +69,44 @@ export function ItemEditor({ visible, item, onClose }: { visible: boolean; item?
   const [expiry, setExpiry] = useState<Expiry>('none');
   const [role, setRole] = useState<FoodTag>('protein');
   const [manual, setManual] = useState({ calories: '', protein: '', carbs: '', fat: '', fiber: '' });
+  const [labelNote, setLabelNote] = useState<string | null>(null);
+  const [readingLabel, setReadingLabel] = useState(false);
+
+  // Photo of the nutrition label, read on the phone with Apple Vision (no network, no cost).
+  const readLabel = async () => {
+    const perm = await ImagePicker.requestCameraPermissionsAsync();
+    if (!perm.granted) {
+      Alert.alert('Camera access is needed to photograph the label');
+      return;
+    }
+    const shot = await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], quality: 1 });
+    if (shot.canceled || !shot.assets?.[0]) return;
+    setReadingLabel(true);
+    try {
+      const parsed = parseNutritionLabel(await recognizeText(shot.assets[0].uri));
+      if (!parsed) {
+        Alert.alert("Couldn't read the label", 'Try again closer and straight on, or type the values.');
+        return;
+      }
+      setPicked(null);
+      setManual({
+        calories: String(parsed.per100g.calories),
+        protein: String(parsed.per100g.protein),
+        carbs: String(parsed.per100g.carbs),
+        fat: String(parsed.per100g.fat),
+        fiber: String(parsed.per100g.fiber),
+      });
+      setLabelNote(
+        parsed.basis === 'serving'
+          ? `Read from the label and converted from a ${parsed.servingGrams} g serving to per 100 g. Check the numbers.`
+          : 'Read from the label (per 100 g). Check the numbers.',
+      );
+    } catch {
+      Alert.alert("Couldn't read the label", 'Type the values instead.');
+    } finally {
+      setReadingLabel(false);
+    }
+  };
 
   useEffect(() => {
     if (!visible) return;
@@ -75,6 +116,7 @@ export function ItemEditor({ visible, item, onClose }: { visible: boolean; item?
     setUnit(item?.unit ?? 'g');
     setExpiry('none');
     setManual({ calories: '', protein: '', carbs: '', fat: '', fiber: '' });
+    setLabelNote(null);
   }, [visible, item]);
 
   const matches = useMemo(() => (picked || item ? [] : searchCatalog(name, 6)), [name, picked, item]);
@@ -103,7 +145,7 @@ export function ItemEditor({ visible, item, onClose }: { visible: boolean; item?
     };
   }, [name, picked, item]);
 
-  const isCustom = !item && !picked && name.trim().length > 1;
+  const isCustom = !item && !picked && (name.trim().length > 1 || labelNote !== null);
   const needsRole = isCustom || (picked !== null && picked.tags.length === 0);
 
   const pick = (food: CatalogFood) => {
@@ -191,9 +233,20 @@ export function ItemEditor({ visible, item, onClose }: { visible: boolean; item?
             <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-end' }}>
               <Text style={s.label}>Food</Text>
               {!item && (
-                <Pressable onPress={() => setScanning(true)} hitSlop={8} style={{ marginBottom: 6 }}>
-                  <Text style={{ color: colors.accent, fontSize: 15, fontWeight: '600' }}>Scan barcode</Text>
-                </Pressable>
+                <View style={{ flexDirection: 'row', marginBottom: 6 }}>
+                  {canRecognizeText && (
+                    <Pressable onPress={readLabel} hitSlop={8} disabled={readingLabel} style={{ marginRight: 16 }}>
+                      {readingLabel ? (
+                        <ActivityIndicator color={colors.accent} />
+                      ) : (
+                        <Text style={{ color: colors.accent, fontSize: 15, fontWeight: '600' }}>Photo of label</Text>
+                      )}
+                    </Pressable>
+                  )}
+                  <Pressable onPress={() => setScanning(true)} hitSlop={8}>
+                    <Text style={{ color: colors.accent, fontSize: 15, fontWeight: '600' }}>Scan barcode</Text>
+                  </Pressable>
+                </View>
               )}
             </View>
             <TextInput
@@ -257,8 +310,8 @@ export function ItemEditor({ visible, item, onClose }: { visible: boolean; item?
 
           {isCustom && (
             <View style={{ paddingHorizontal: 16 }}>
-              <Text style={[s.muted, { marginTop: 16 }]}>
-                Not found? Pick a match above, or enter nutrition per 100 g from the label.
+              <Text style={[s.muted, { marginTop: 16 }, labelNote ? { color: colors.accent } : null]}>
+                {labelNote ?? 'Not found? Pick a match above, photograph the label, or enter nutrition per 100 g.'}
               </Text>
               {(['calories', 'protein', 'carbs', 'fat', 'fiber'] as const).map((k) => (
                 <View key={k} style={{ flexDirection: 'row', alignItems: 'center', marginTop: 8 }}>
