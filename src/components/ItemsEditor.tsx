@@ -1,0 +1,174 @@
+import { useState } from 'react';
+import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { newId } from '../lib/id';
+import { grams, kcal } from '../lib/format';
+import { itemNutrients } from '../lib/logStore';
+import type { FoodItem } from '../types/log';
+import { ZERO_NUTRIENTS } from '../types/nutrition';
+import { useTheme } from './theme';
+
+/** Editable list of foods: change grams, rename, remove, or add one by hand. */
+export function ItemsEditor({ items, onChange }: { items: FoodItem[]; onChange: (items: FoodItem[]) => void }) {
+  const t = useTheme();
+  const [adding, setAdding] = useState(false);
+
+  const update = (id: string, patch: Partial<FoodItem>) =>
+    onChange(items.map((it) => (it.id === id ? { ...it, ...patch } : it)));
+
+  return (
+    <View style={{ gap: 10 }}>
+      {items.map((it) => (
+        <ItemRow
+          key={it.id}
+          item={it}
+          onChange={(patch) => update(it.id, patch)}
+          onRemove={() => onChange(items.filter((x) => x.id !== it.id))}
+        />
+      ))}
+      {adding ? (
+        <ManualItemForm
+          onCancel={() => setAdding(false)}
+          onAdd={(item) => {
+            onChange([...items, item]);
+            setAdding(false);
+          }}
+        />
+      ) : (
+        <Pressable onPress={() => setAdding(true)} style={[styles.addBtn, { borderColor: t.border }]}>
+          <Text style={{ color: t.accent, fontWeight: '600' }}>+ Add a food by hand</Text>
+        </Pressable>
+      )}
+    </View>
+  );
+}
+
+function ItemRow({ item, onChange, onRemove }: { item: FoodItem; onChange: (p: Partial<FoodItem>) => void; onRemove: () => void }) {
+  const t = useTheme();
+  const n = itemNutrients(item);
+  const [gramsText, setGramsText] = useState(String(item.grams));
+
+  const step = (delta: number) => {
+    const g = Math.max(1, Math.round(item.grams + delta));
+    setGramsText(String(g));
+    onChange({ grams: g });
+  };
+
+  return (
+    <View style={[styles.card, { backgroundColor: t.card }]}>
+      <View style={styles.rowTop}>
+        <TextInput
+          value={item.name}
+          onChangeText={(name) => onChange({ name })}
+          style={[styles.name, { color: t.text }]}
+          accessibilityLabel="Food name"
+        />
+        <Text style={[styles.kcal, { color: t.text }]}>{kcal(n.calories)} kcal</Text>
+      </View>
+      <Text style={{ color: t.muted, fontSize: 13 }}>
+        {item.portion ? `${item.portion} · ` : ''}
+        {item.source.kind === 'usda' ? `USDA: ${item.source.description}` : 'AI estimate'}
+        {item.confidence === 'low' ? ' · check portion' : ''}
+      </Text>
+      <View style={styles.rowBottom}>
+        <View style={styles.stepper}>
+          <StepButton label="−" onPress={() => step(item.grams > 50 ? -10 : -5)} />
+          <TextInput
+            value={gramsText}
+            onChangeText={(s) => {
+              setGramsText(s);
+              const g = parseFloat(s);
+              if (g > 0) onChange({ grams: g });
+            }}
+            keyboardType="decimal-pad"
+            style={[styles.gramsInput, { color: t.text, borderColor: t.border }]}
+            accessibilityLabel="Grams"
+          />
+          <Text style={{ color: t.muted }}>g</Text>
+          <StepButton label="+" onPress={() => step(item.grams >= 50 ? 10 : 5)} />
+        </View>
+        <Text style={{ color: t.muted, fontSize: 13, fontVariant: ['tabular-nums'] }}>
+          P {grams(n.protein)} · C {grams(n.carbs)} · F {grams(n.fat)}
+        </Text>
+      </View>
+      <Pressable onPress={onRemove} hitSlop={8} style={{ alignSelf: 'flex-start' }}>
+        <Text style={{ color: t.danger, fontSize: 13 }}>Remove</Text>
+      </Pressable>
+    </View>
+  );
+}
+
+function StepButton({ label, onPress }: { label: string; onPress: () => void }) {
+  const t = useTheme();
+  return (
+    <Pressable onPress={onPress} style={[styles.stepBtn, { backgroundColor: t.track }]} accessibilityLabel={label === '+' ? 'More grams' : 'Fewer grams'}>
+      <Text style={{ color: t.text, fontSize: 18, fontWeight: '600' }}>{label}</Text>
+    </Pressable>
+  );
+}
+
+const FIELDS = [
+  { key: 'name', label: 'Food', numeric: false },
+  { key: 'grams', label: 'Grams eaten', numeric: true },
+  { key: 'calories', label: 'Calories (kcal) for that amount', numeric: true },
+  { key: 'protein', label: 'Protein (g)', numeric: true },
+  { key: 'carbs', label: 'Carbs (g)', numeric: true },
+  { key: 'fat', label: 'Fat (g)', numeric: true },
+] as const;
+
+function ManualItemForm({ onAdd, onCancel }: { onAdd: (item: FoodItem) => void; onCancel: () => void }) {
+  const t = useTheme();
+  const [v, setV] = useState<Record<string, string>>({});
+  const num = (k: string) => parseFloat(v[k] ?? '') || 0;
+  const valid = (v.name ?? '').trim() && num('grams') > 0;
+
+  const submit = () => {
+    const g = num('grams');
+    const f = 100 / g;
+    onAdd({
+      id: newId(),
+      name: v.name!.trim(),
+      grams: g,
+      portion: '',
+      confidence: 'high',
+      source: { kind: 'ai' },
+      per100g: { ...ZERO_NUTRIENTS, calories: num('calories') * f, protein: num('protein') * f, carbs: num('carbs') * f, fat: num('fat') * f },
+    });
+  };
+
+  return (
+    <View style={[styles.card, { backgroundColor: t.card }]}>
+      {FIELDS.map((fld) => (
+        <View key={fld.key} style={{ gap: 2 }}>
+          <Text style={{ color: t.muted, fontSize: 12 }}>{fld.label}</Text>
+          <TextInput
+            value={v[fld.key] ?? ''}
+            onChangeText={(s) => setV({ ...v, [fld.key]: s })}
+            keyboardType={fld.numeric ? 'decimal-pad' : 'default'}
+            style={[styles.input, { color: t.text, borderColor: t.border }]}
+          />
+        </View>
+      ))}
+      <View style={{ flexDirection: 'row', gap: 16, justifyContent: 'flex-end', marginTop: 4 }}>
+        <Pressable onPress={onCancel}>
+          <Text style={{ color: t.muted }}>Cancel</Text>
+        </Pressable>
+        <Pressable onPress={submit} disabled={!valid}>
+          <Text style={{ color: valid ? t.accent : t.muted, fontWeight: '600' }}>Add</Text>
+        </Pressable>
+      </View>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  card: { borderRadius: 14, padding: 14, gap: 6 },
+  rowTop: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  name: { flex: 1, fontSize: 17, fontWeight: '600', padding: 0 },
+  kcal: { fontSize: 16, fontWeight: '600', fontVariant: ['tabular-nums'] },
+  rowBottom: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 4 },
+  stepper: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  stepBtn: { width: 34, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center' },
+  gramsInput: { minWidth: 56, borderWidth: 1, borderRadius: 8, paddingVertical: 4, paddingHorizontal: 8, textAlign: 'center', fontVariant: ['tabular-nums'] },
+  input: { borderWidth: 1, borderRadius: 8, paddingVertical: 8, paddingHorizontal: 10, fontSize: 16 },
+  addBtn: { borderWidth: 1, borderStyle: 'dashed', borderRadius: 14, padding: 14, alignItems: 'center' },
+});

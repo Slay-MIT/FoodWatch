@@ -1,0 +1,48 @@
+# FoodWatch
+
+Snap a photo of a meal on your iPhone and FoodWatch estimates the foods, portions, calories and nutrients, then adds them to your daily log.
+
+Built with Expo (React Native, TypeScript), so it runs on an iPhone from a Windows PC through the Expo Go app.
+
+## Run it on your iPhone
+
+1. Install **Expo Go** from the App Store on your iPhone.
+2. On your PC, install Node.js 20 or newer, then in this folder run:
+   ```
+   npm install
+   npx expo start
+   ```
+3. Scan the QR code shown in the terminal with the iPhone camera. The app opens in Expo Go. Your phone and PC need to be on the same Wi-Fi; if that doesn't work, run `npx expo start --tunnel`.
+4. In the app, open **Settings** and paste an Anthropic API key (from https://console.anthropic.com/settings/keys). It is stored in the iPhone keychain and only used to call the Claude API from your phone.
+
+## How it works
+
+- **Recognition**: the photo is resized to 1280 px and sent to Claude (`claude-opus-5-5`) with a JSON schema. Claude returns each food, a portion in words and grams, a USDA search phrase, and its own per-100 g nutrient estimate. See `src/lib/analyze.ts`.
+- **Nutrition values**: each food is looked up in USDA FoodData Central (Foundation and SR Legacy data, per 100 g). If the USDA match is far from Claude's estimate (for example a raw food matched for a cooked one), Claude's estimate is used instead. Each food shows its source. See `src/lib/usda.ts`. Works with the public `DEMO_KEY`; add a free key in Settings to raise the rate limit.
+- **Review before saving**: adjust grams, rename, remove or add foods, add a note ("large bowl, brown rice") and re-analyze, then pick the meal and save.
+- **Daily log**: calories against your goal, protein, carbs, fat, fiber, sugar and sodium, grouped by meal. Browse past days with the arrows. Tap a meal to edit or delete it.
+- **Storage**: on the phone only. Entries in AsyncStorage (one key per day), photos copied into the app's documents folder.
+
+## Project layout
+
+```
+src/app/            routes (Expo Router)
+  (tabs)/index.tsx  Today: daily totals and meals
+  (tabs)/settings.tsx  API keys and daily goals
+  add.tsx           take or choose a photo, review, save
+  entry.tsx         view, edit or delete a logged meal
+src/lib/            analyze (Claude), usda, recognize (pipeline), logStore, settings
+src/components/     shared UI pieces
+src/types/          NutritionFacts / Nutrients, log types
+```
+
+For other features: `getDayTotals(date)`, `logMeal(name, facts, meal?)` in `src/lib/logStore.ts`; `getSettings().goals` in `src/lib/settings.ts`.
+
+## Scripts
+
+- `npm run typecheck`
+- `npx expo start`
+
+## Installing without Expo Go
+
+Expo Go is fine for daily use while developing. For a standalone app icon on your phone, build with EAS (`npx eas-cli@latest build -p ios`), which needs an Apple Developer account.

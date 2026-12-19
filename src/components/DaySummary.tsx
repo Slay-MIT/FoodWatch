@@ -1,0 +1,66 @@
+import { StyleSheet, Text, View } from 'react-native';
+import { grams, kcal, mg } from '../lib/format';
+import type { Goals } from '../types/log';
+import type { Nutrients } from '../types/nutrition';
+import { ProgressBar } from './ProgressBar';
+import { useTheme } from './theme';
+
+export function DaySummary({ totals, goals }: { totals: Nutrients; goals: Goals }) {
+  const t = useTheme();
+  const left = goals.calories - totals.calories;
+  const macros = [
+    { label: 'Protein', key: 'protein', color: t.protein },
+    { label: 'Carbs', key: 'carbs', color: t.carbs },
+    { label: 'Fat', key: 'fat', color: t.fat },
+    { label: 'Fiber', key: 'fiber', color: t.fiber },
+  ] as const;
+
+  return (
+    <View style={[styles.card, { backgroundColor: t.card }]}>
+      <View style={styles.calRow}>
+        <View>
+          <Text style={[styles.big, { color: t.text }]}>{kcal(totals.calories)}</Text>
+          <Text style={{ color: t.muted }}>of {kcal(goals.calories)} kcal eaten</Text>
+        </View>
+        <View style={{ alignItems: 'flex-end' }}>
+          <Text style={[styles.left, { color: left < 0 ? t.danger : t.text }]}>{kcal(Math.abs(left))}</Text>
+          <Text style={{ color: t.muted }}>{left < 0 ? 'kcal over' : 'kcal left'}</Text>
+        </View>
+      </View>
+      <ProgressBar value={totals.calories} max={goals.calories} color={t.calories} height={12} />
+
+      <View style={styles.macros}>
+        {macros.map((m) => (
+          <View key={m.key} style={styles.macro}>
+            <Text style={[styles.macroLabel, { color: t.muted }]}>{m.label}</Text>
+            <Text style={[styles.macroValue, { color: t.text }]}>
+              {grams(totals[m.key])}
+              <Text style={{ color: t.muted, fontWeight: '400' }}> / {Math.round(goals[m.key])}</Text>
+            </Text>
+            <ProgressBar value={totals[m.key]} max={goals[m.key]} color={m.color} height={6} />
+          </View>
+        ))}
+      </View>
+      <View style={styles.extra}>
+        <Text style={{ color: t.muted }}>
+          Sugar {grams(totals.sugar)} / {Math.round(goals.sugar)} g
+        </Text>
+        <Text style={{ color: t.muted }}>
+          Sodium {mg(totals.sodium)} / {Math.round(goals.sodium)} mg
+        </Text>
+      </View>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  card: { borderRadius: 16, padding: 16, gap: 12 },
+  calRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-end' },
+  big: { fontSize: 40, fontWeight: '700', fontVariant: ['tabular-nums'] },
+  left: { fontSize: 24, fontWeight: '600', fontVariant: ['tabular-nums'] },
+  macros: { flexDirection: 'row', gap: 12, marginTop: 4 },
+  macro: { flex: 1, gap: 4 },
+  macroLabel: { fontSize: 12 },
+  macroValue: { fontSize: 15, fontWeight: '600', fontVariant: ['tabular-nums'] },
+  extra: { flexDirection: 'row', justifyContent: 'space-between' },
+});

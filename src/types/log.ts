@@ -1,0 +1,50 @@
+import type { Nutrients } from './nutrition';
+
+export type Meal = 'breakfast' | 'lunch' | 'dinner' | 'snack';
+export const MEALS: Meal[] = ['breakfast', 'lunch', 'dinner', 'snack'];
+export const MEAL_LABELS: Record<Meal, string> = {
+  breakfast: 'Breakfast',
+  lunch: 'Lunch',
+  dinner: 'Dinner',
+  snack: 'Snacks',
+};
+
+/** Where the nutrition numbers for a food came from. */
+export type NutritionSource =
+  | { kind: 'usda'; fdcId: number; description: string }
+  | { kind: 'ai' };
+
+/** One food on the log, e.g. "Grilled chicken breast, 150 g". */
+export type FoodItem = {
+  id: string;
+  name: string;
+  grams: number;
+  portion: string; // human description, e.g. "1 medium breast"
+  /** Nutrients per 100 g, so the portion can be re-scaled when grams change. */
+  per100g: Nutrients;
+  source: NutritionSource;
+  confidence: 'low' | 'medium' | 'high';
+};
+
+/** One logged photo or manual entry, holding one or more foods. */
+export type LogEntry = {
+  id: string;
+  date: string; // local day, YYYY-MM-DD
+  time: string; // ISO timestamp
+  meal: Meal;
+  title: string;
+  photoUri?: string;
+  items: FoodItem[];
+};
+
+export type Goals = Nutrients;
+
+export const DEFAULT_GOALS: Goals = {
+  calories: 2200,
+  protein: 140,
+  carbs: 250,
+  fat: 70,
+  fiber: 30,
+  sugar: 50,
+  sodium: 2300,
+};

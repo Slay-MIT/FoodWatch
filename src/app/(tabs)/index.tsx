@@ -1,0 +1,136 @@
+import Ionicons from '@expo/vector-icons/Ionicons';
+import { Image } from 'expo-image';
+import { router } from 'expo-router';
+import { useState } from 'react';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { DaySummary } from '../../components/DaySummary';
+import { useTheme } from '../../components/theme';
+import { dayKey, dayLabel, shiftDay } from '../../lib/dates';
+import { grams, kcal } from '../../lib/format';
+import { dayNutrients, entryNutrients, useDayEntries } from '../../lib/logStore';
+import { useSettings } from '../../lib/settings';
+import { MEAL_LABELS, MEALS, type LogEntry } from '../../types/log';
+
+export default function TodayScreen() {
+  const t = useTheme();
+  const [date, setDate] = useState(dayKey());
+  const entries = useDayEntries(date);
+  const { goals, loaded, anthropicKey } = useSettings();
+  const totals = dayNutrients(entries ?? []);
+  const isToday = date === dayKey();
+
+  const openAdd = (source: 'camera' | 'library') => router.push({ pathname: '/add', params: { source, date } });
+
+  return (
+    <SafeAreaView style={{ flex: 1, backgroundColor: t.bg }} edges={['top']}>
+      <View style={styles.header}>
+        <Pressable onPress={() => setDate(shiftDay(date, -1))} hitSlop={12} accessibilityLabel="Previous day">
+          <Ionicons name="chevron-back" size={24} color={t.text} />
+        </Pressable>
+        <Pressable onPress={() => setDate(dayKey())}>
+          <Text style={[styles.title, { color: t.text }]}>{dayLabel(date)}</Text>
+        </Pressable>
+        <Pressable
+          onPress={() => !isToday && setDate(shiftDay(date, 1))}
+          hitSlop={12}
+          accessibilityLabel="Next day"
+          style={{ opacity: isToday ? 0.25 : 1 }}
+        >
+          <Ionicons name="chevron-forward" size={24} color={t.text} />
+        </Pressable>
+      </View>
+
+      <ScrollView contentContainerStyle={styles.content}>
+        {loaded && !anthropicKey ? (
+          <Pressable onPress={() => router.push('/settings')} style={[styles.banner, { backgroundColor: t.card, borderColor: t.accent }]}>
+            <Text style={{ color: t.text, fontWeight: '600' }}>Add your Anthropic API key</Text>
+            <Text style={{ color: t.muted }}>FoodWatch needs it to recognize food in photos. Tap to open Settings.</Text>
+          </Pressable>
+        ) : null}
+
+        <DaySummary totals={totals} goals={goals} />
+
+        {MEALS.map((meal) => {
+          const list = (entries ?? []).filter((e) => e.meal === meal);
+          if (!list.length) return null;
+          const mealCal = list.reduce((s, e) => s + entryNutrients(e).calories, 0);
+          return (
+            <View key={meal} style={{ gap: 8 }}>
+              <View style={styles.mealHeader}>
+                <Text style={[styles.mealTitle, { color: t.text }]}>{MEAL_LABELS[meal]}</Text>
+                <Text style={{ color: t.muted, fontVariant: ['tabular-nums'] }}>{kcal(mealCal)} kcal</Text>
+              </View>
+              {list.map((e) => (
+                <EntryRow key={e.id} entry={e} />
+              ))}
+            </View>
+          );
+        })}
+
+        {entries && entries.length === 0 ? (
+          <Text style={[styles.empty, { color: t.muted }]}>
+            Nothing logged {isToday ? 'yet today' : 'on this day'}. Snap a photo of your meal to start.
+          </Text>
+        ) : null}
+        <View style={{ height: 96 }} />
+      </ScrollView>
+
+      <View style={styles.fabRow}>
+        <Pressable onPress={() => openAdd('library')} style={[styles.fabSmall, { backgroundColor: t.card }]} accessibilityLabel="Choose a photo">
+          <Ionicons name="images-outline" size={22} color={t.text} />
+        </Pressable>
+        <Pressable onPress={() => openAdd('camera')} style={[styles.fab, { backgroundColor: t.accent }]} accessibilityLabel="Take a photo of a meal">
+          <Ionicons name="camera" size={22} color={t.accentText} />
+          <Text style={{ color: t.accentText, fontWeight: '700', fontSize: 16 }}>Snap meal</Text>
+        </Pressable>
+      </View>
+    </SafeAreaView>
+  );
+}
+
+function EntryRow({ entry }: { entry: LogEntry }) {
+  const t = useTheme();
+  const n = entryNutrients(entry);
+  return (
+    <Pressable
+      onPress={() => router.push({ pathname: '/entry', params: { date: entry.date, id: entry.id } })}
+      style={[styles.entry, { backgroundColor: t.card }]}
+    >
+      {entry.photoUri ? (
+        <Image source={{ uri: entry.photoUri }} style={styles.thumb} contentFit="cover" />
+      ) : (
+        <View style={[styles.thumb, { backgroundColor: t.track, alignItems: 'center', justifyContent: 'center' }]}>
+          <Ionicons name="restaurant-outline" size={22} color={t.muted} />
+        </View>
+      )}
+      <View style={{ flex: 1, gap: 2 }}>
+        <Text style={{ color: t.text, fontSize: 16, fontWeight: '600' }} numberOfLines={1}>
+          {entry.title}
+        </Text>
+        <Text style={{ color: t.muted, fontSize: 13 }} numberOfLines={1}>
+          {entry.items.map((i) => i.name).join(', ')}
+        </Text>
+        <Text style={{ color: t.muted, fontSize: 13, fontVariant: ['tabular-nums'] }}>
+          P {grams(n.protein)} · C {grams(n.carbs)} · F {grams(n.fat)}
+        </Text>
+      </View>
+      <Text style={{ color: t.text, fontWeight: '600', fontVariant: ['tabular-nums'] }}>{kcal(n.calories)}</Text>
+    </Pressable>
+  );
+}
+
+const styles = StyleSheet.create({
+  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 20, paddingVertical: 10 },
+  title: { fontSize: 22, fontWeight: '700' },
+  content: { padding: 16, gap: 18 },
+  banner: { borderRadius: 14, borderWidth: 1, padding: 14, gap: 4 },
+  mealHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', paddingHorizontal: 4 },
+  mealTitle: { fontSize: 18, fontWeight: '700' },
+  entry: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 10, borderRadius: 14 },
+  thumb: { width: 56, height: 56, borderRadius: 10 },
+  empty: { textAlign: 'center', marginTop: 24, fontSize: 15, lineHeight: 21 },
+  fabRow: { position: 'absolute', right: 16, bottom: 16, flexDirection: 'row', gap: 10, alignItems: 'center' },
+  fab: { flexDirection: 'row', gap: 8, alignItems: 'center', paddingHorizontal: 20, height: 52, borderRadius: 26 },
+  fabSmall: { width: 52, height: 52, borderRadius: 26, alignItems: 'center', justifyContent: 'center' },
+});
