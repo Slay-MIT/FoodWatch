@@ -23,14 +23,28 @@ function emit() {
   listeners.forEach((l) => l());
 }
 
-async function loadDay(date: string): Promise<LogEntry[]> {
+const pending = new Map<string, Promise<LogEntry[]>>();
+
+function loadDay(date: string): Promise<LogEntry[]> {
   const cached = days.get(date);
-  if (cached) return cached;
-  const raw = await getSecureItem(PREFIX + date);
-  const entries: LogEntry[] = raw ? parseDay(raw) : [];
-  days.set(date, entries);
-  emit();
-  return entries;
+  if (cached) return Promise.resolve(cached);
+  // One read per day even when many screens ask at once (e.g. the calendar).
+  let p = pending.get(date);
+  if (!p) {
+    p = (async () => {
+      try {
+        const raw = await getSecureItem(PREFIX + date);
+        const entries: LogEntry[] = raw ? parseDay(raw) : [];
+        if (!days.has(date)) days.set(date, entries);
+        emit();
+        return days.get(date)!;
+      } finally {
+        pending.delete(date);
+      }
+    })();
+    pending.set(date, p);
+  }
+  return p;
 }
 
 async function persist(date: string) {
@@ -96,6 +110,22 @@ export function useDayEntries(date: string): LogEntry[] | undefined {
   const entries = days.get(date);
   if (!entries) void loadDay(date);
   return entries;
+}
+
+/** Entries for several days at once (undefined until a day is loaded), e.g. a calendar month. */
+export function useDaysEntries(dates: string[]): (LogEntry[] | undefined)[] {
+  useSyncExternalStore(
+    (l) => {
+      listeners.add(l);
+      return () => listeners.delete(l);
+    },
+    () => version,
+  );
+  return dates.map((d) => {
+    const entries = days.get(d);
+    if (!entries) void loadDay(d).catch(() => {});
+    return entries;
+  });
 }
 
 export function itemNutrients(item: FoodItem): Nutrients {

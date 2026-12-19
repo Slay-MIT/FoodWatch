@@ -41,6 +41,7 @@ export default function RootLayout() {
             <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
             <Stack.Screen name="add" options={{ presentation: 'modal', title: 'Log a meal' }} />
             <Stack.Screen name="entry" options={{ title: 'Meal' }} />
+            <Stack.Screen name="calendar" options={{ title: 'Calendar', headerShown: false }} />
           </Stack.Protected>
           <Stack.Protected guard={!onboarded}>
             <Stack.Screen name="onboarding" options={{ headerShown: false, animation: 'fade', gestureEnabled: false }} />

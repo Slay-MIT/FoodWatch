@@ -1,6 +1,6 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { Image } from 'expo-image';
-import { router } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -17,6 +17,11 @@ import { EmptyState, SkeletonCard } from '../../ui';
 export default function TodayScreen() {
   const t = useTheme();
   const [date, setDate] = useState(dayKey());
+  // The calendar's "Open day" jumps here with ?date=YYYY-MM-DD.
+  const params = useLocalSearchParams<{ date?: string }>();
+  useEffect(() => {
+    if (params.date && /^\d{4}-\d{2}-\d{2}$/.test(params.date) && params.date <= dayKey()) setDate(params.date);
+  }, [params.date]);
   const entries = useDayEntries(date);
   const { goals, loaded, anthropicKey } = useSettings();
   const totals = dayNutrients(entries ?? []);
@@ -45,7 +50,7 @@ export default function TodayScreen() {
         <Pressable onPress={() => setDate(shiftDay(date, -1))} hitSlop={12} accessibilityLabel="Previous day">
           <Ionicons name="chevron-back" size={24} color={t.text} />
         </Pressable>
-        <Pressable onPress={() => setDate(dayKey())}>
+        <Pressable onPress={() => setDate(dayKey())} style={{ flex: 1, alignItems: 'center' }}>
           <Text style={[styles.title, { color: t.text }]}>{dayLabel(date)}</Text>
         </Pressable>
         <Pressable
@@ -55,6 +60,14 @@ export default function TodayScreen() {
           style={{ opacity: isToday ? 0.25 : 1 }}
         >
           <Ionicons name="chevron-forward" size={24} color={t.text} />
+        </Pressable>
+        <Pressable
+          onPress={() => router.push({ pathname: '/calendar', params: { date } })}
+          hitSlop={12}
+          accessibilityLabel="Open calendar"
+          style={[styles.calButton, { backgroundColor: t.card }]}
+        >
+          <Ionicons name="calendar-outline" size={20} color={t.accent} />
         </Pressable>
       </View>
 
@@ -150,6 +163,7 @@ function EntryRow({ entry }: { entry: LogEntry }) {
 const styles = StyleSheet.create({
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 20, paddingVertical: 10 },
   title: { fontSize: 22, fontWeight: '700' },
+  calButton: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center', marginLeft: 14 },
   content: { padding: 16, gap: 18 },
   banner: { borderRadius: 14, borderWidth: 1, padding: 14, gap: 4 },
   mealHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', paddingHorizontal: 4 },
