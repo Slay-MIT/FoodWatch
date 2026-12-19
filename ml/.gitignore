@@ -1,0 +1,14 @@
+# Datasets, model outputs, caches and the venv never go in git
+.venv*/
+data/
+runs/
+cache/
+tmp/
+*.pt
+*.pth
+*.onnx
+*.safetensors
+*.gguf
+*.bin
+*.h264
+.env*
