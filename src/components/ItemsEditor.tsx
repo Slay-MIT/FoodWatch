@@ -3,12 +3,21 @@ import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { newId } from '../lib/id';
 import { grams, kcal } from '../lib/format';
 import { itemNutrients } from '../lib/logStore';
-import type { FoodItem } from '../types/log';
+import type { FoodItem, ManualSource, NutritionSource } from '../types/log';
 import { ZERO_NUTRIENTS } from '../types/nutrition';
 import { useTheme } from './theme';
 
 /** Editable list of foods: change grams, rename, remove, or add one by hand. */
-export function ItemsEditor({ items, onChange }: { items: FoodItem[]; onChange: (items: FoodItem[]) => void }) {
+export function ItemsEditor({
+  items,
+  onChange,
+  allowAdd = true,
+}: {
+  items: FoodItem[];
+  onChange: (items: FoodItem[]) => void;
+  /** Show the "Add a food by hand" button. Off where the screen has its own add controls. */
+  allowAdd?: boolean;
+}) {
   const t = useTheme();
   const [adding, setAdding] = useState(false);
 
@@ -25,7 +34,7 @@ export function ItemsEditor({ items, onChange }: { items: FoodItem[]; onChange: 
           onRemove={() => onChange(items.filter((x) => x.id !== it.id))}
         />
       ))}
-      {adding ? (
+      {!allowAdd ? null : adding ? (
         <ManualItemForm
           onCancel={() => setAdding(false)}
           onAdd={(item) => {
@@ -66,7 +75,7 @@ function ItemRow({ item, onChange, onRemove }: { item: FoodItem; onChange: (p: P
       </View>
       <Text style={{ color: t.muted, fontSize: 13 }}>
         {item.portion ? `${item.portion} · ` : ''}
-        {item.source.kind === 'usda' ? `USDA: ${item.source.description}` : 'AI estimate'}
+        {sourceLabel(item.source)}
         {item.confidence === 'low' ? ' · check portion' : ''}
       </Text>
       <View style={styles.rowBottom}>
@@ -95,6 +104,19 @@ function ItemRow({ item, onChange, onRemove }: { item: FoodItem; onChange: (p: P
       </Pressable>
     </View>
   );
+}
+
+const MANUAL_LABELS: Record<ManualSource, string> = {
+  custom: 'Entered by you',
+  catalog: 'Common foods list',
+  barcode: 'Barcode',
+  pantry: 'From your pantry',
+};
+
+function sourceLabel(source: NutritionSource): string {
+  if (source.kind === 'usda') return `USDA: ${source.description}`;
+  if (source.kind === 'manual') return MANUAL_LABELS[source.from];
+  return 'AI estimate';
 }
 
 function StepButton({ label, onPress }: { label: string; onPress: () => void }) {
@@ -130,7 +152,7 @@ function ManualItemForm({ onAdd, onCancel }: { onAdd: (item: FoodItem) => void; 
       grams: g,
       portion: '',
       confidence: 'high',
-      source: { kind: 'ai' },
+      source: { kind: 'manual', from: 'custom' },
       per100g: { ...ZERO_NUTRIENTS, calories: num('calories') * f, protein: num('protein') * f, carbs: num('carbs') * f, fat: num('fat') * f },
     });
   };

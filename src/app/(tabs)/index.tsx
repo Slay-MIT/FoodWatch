@@ -109,13 +109,24 @@ export default function TodayScreen() {
           <EmptyState
             icon={isToday ? 'camera-outline' : 'calendar-outline'}
             title={isToday ? 'Nothing logged yet today' : 'Nothing logged on this day'}
-            message={isToday ? 'Tap Snap meal to photograph your food and FoodWatch will work out the calories.' : undefined}
+            message={
+              isToday
+                ? 'Tap Snap meal to photograph your food, or the pencil to search for a food or enter one yourself.'
+                : 'Tap the pencil to add a food to this day.'
+            }
           />
         ) : null}
         <View style={{ height: 96 }} />
       </ScrollView>
 
       <View style={styles.fabRow}>
+        <Pressable
+          onPress={() => router.push({ pathname: '/log-food', params: { date } })}
+          style={[styles.fabSmall, { backgroundColor: t.card }]}
+          accessibilityLabel="Add food without a photo"
+        >
+          <Ionicons name="create-outline" size={22} color={t.text} />
+        </Pressable>
         <Pressable onPress={() => openAdd('library')} style={[styles.fabSmall, { backgroundColor: t.card }]} accessibilityLabel="Choose a photo">
           <Ionicons name="images-outline" size={22} color={t.text} />
         </Pressable>
