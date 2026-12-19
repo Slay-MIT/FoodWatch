@@ -15,6 +15,8 @@ import { searchFoodDatabase } from '../appBridge';
 import { guessTags, searchCatalog, type CatalogFood } from '../foodCatalog';
 import { addPantryItem, itemFromCatalog, removePantryItem, updatePantryItem } from '../pantryStore';
 import type { FoodTag, NutritionFacts, PantryItem, Unit } from '../types';
+import type { BarcodeFood } from '../openFoodFacts';
+import { BarcodeScanner } from './BarcodeScanner';
 import { Chips } from './Chips';
 import { usePantryStyles } from './theme';
 
@@ -111,6 +113,14 @@ export function ItemEditor({ visible, item, onClose }: { visible: boolean; item?
     setUsda([]);
   };
 
+  const [scanning, setScanning] = useState(false);
+  const onScanned = (food: BarcodeFood) => {
+    setScanning(false);
+    pick(food);
+    if (food.packageGrams) setQuantity(String(food.packageGrams));
+    if (food.tags.length === 0) setRole('protein');
+  };
+
   const save = async () => {
     const qty = num(quantity);
     if (!name.trim() || qty <= 0) {
@@ -178,7 +188,14 @@ export function ItemEditor({ visible, item, onClose }: { visible: boolean; item?
         </View>
         <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: 40 }}>
           <View style={{ paddingHorizontal: 16 }}>
-            <Text style={s.label}>Food</Text>
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-end' }}>
+              <Text style={s.label}>Food</Text>
+              {!item && (
+                <Pressable onPress={() => setScanning(true)} hitSlop={8} style={{ marginBottom: 6 }}>
+                  <Text style={{ color: colors.accent, fontSize: 15, fontWeight: '600' }}>Scan barcode</Text>
+                </Pressable>
+              )}
+            </View>
             <TextInput
               style={s.input}
               value={name}
@@ -264,6 +281,7 @@ export function ItemEditor({ visible, item, onClose }: { visible: boolean; item?
           )}
         </ScrollView>
       </KeyboardAvoidingView>
+      <BarcodeScanner visible={scanning} onFound={onScanned} onClose={() => setScanning(false)} />
     </Modal>
   );
 }
