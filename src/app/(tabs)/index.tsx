@@ -1,16 +1,18 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { Image } from 'expo-image';
 import { router } from 'expo-router';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { DaySummary } from '../../components/DaySummary';
+import { DownloadNotice, loadScannerState, useScanner } from '../../features/scanner';
 import { useTheme } from '../../components/theme';
 import { dayKey, dayLabel, shiftDay } from '../../lib/dates';
 import { grams, kcal } from '../../lib/format';
 import { dayNutrients, entryNutrients, useDayEntries } from '../../lib/logStore';
 import { useSettings } from '../../lib/settings';
 import { MEAL_LABELS, MEALS, type LogEntry } from '../../types/log';
+import { EmptyState, SkeletonCard } from '../../ui';
 
 export default function TodayScreen() {
   const t = useTheme();
@@ -19,6 +21,21 @@ export default function TodayScreen() {
   const { goals, loaded, anthropicKey } = useSettings();
   const totals = dayNutrients(entries ?? []);
   const isToday = date === dayKey();
+
+  const scanner = useScanner();
+  const [notice, setNotice] = useState(false);
+
+  // One-time heads-up about the food scanner download. Read its state after the
+  // first screen is up, and wait a moment so the notice doesn't cover the app
+  // the instant it opens. Shown once; after that it lives in Settings.
+  useEffect(() => {
+    void loadScannerState();
+  }, []);
+  useEffect(() => {
+    if (!scanner.loaded || scanner.noticeAnswered || scanner.phase !== 'not-downloaded') return;
+    const timer = setTimeout(() => setNotice(true), 1200);
+    return () => clearTimeout(timer);
+  }, [scanner.loaded, scanner.noticeAnswered, scanner.phase]);
 
   const openAdd = (source: 'camera' | 'library') => router.push({ pathname: '/add', params: { source, date } });
 
@@ -68,10 +85,19 @@ export default function TodayScreen() {
           );
         })}
 
+        {entries === undefined ? (
+          <>
+            <SkeletonCard />
+            <SkeletonCard />
+          </>
+        ) : null}
+
         {entries && entries.length === 0 ? (
-          <Text style={[styles.empty, { color: t.muted }]}>
-            Nothing logged {isToday ? 'yet today' : 'on this day'}. Snap a photo of your meal to start.
-          </Text>
+          <EmptyState
+            icon={isToday ? 'camera-outline' : 'calendar-outline'}
+            title={isToday ? 'Nothing logged yet today' : 'Nothing logged on this day'}
+            message={isToday ? 'Tap Snap meal to photograph your food and FoodWatch will work out the calories.' : undefined}
+          />
         ) : null}
         <View style={{ height: 96 }} />
       </ScrollView>
@@ -85,6 +111,7 @@ export default function TodayScreen() {
           <Text style={{ color: t.accentText, fontWeight: '700', fontSize: 16 }}>Snap meal</Text>
         </Pressable>
       </View>
+      <DownloadNotice visible={notice} onClose={() => setNotice(false)} />
     </SafeAreaView>
   );
 }
@@ -129,7 +156,6 @@ const styles = StyleSheet.create({
   mealTitle: { fontSize: 18, fontWeight: '700' },
   entry: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 10, borderRadius: 14 },
   thumb: { width: 56, height: 56, borderRadius: 10 },
-  empty: { textAlign: 'center', marginTop: 24, fontSize: 15, lineHeight: 21 },
   fabRow: { position: 'absolute', right: 16, bottom: 16, flexDirection: 'row', gap: 10, alignItems: 'center' },
   fab: { flexDirection: 'row', gap: 8, alignItems: 'center', paddingHorizontal: 20, height: 52, borderRadius: 26 },
   fabSmall: { width: 52, height: 52, borderRadius: 26, alignItems: 'center', justifyContent: 'center' },

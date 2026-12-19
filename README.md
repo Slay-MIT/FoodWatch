@@ -13,7 +13,8 @@ Built with Expo (React Native, TypeScript), so it runs on an iPhone from a Windo
    npx expo start
    ```
 3. Scan the QR code shown in the terminal with the iPhone camera. The app opens in Expo Go. Your phone and PC need to be on the same Wi-Fi; if that doesn't work, run `npx expo start --tunnel`.
-4. In the app, open **Settings** and paste an Anthropic API key (from https://console.anthropic.com/settings/keys). It is stored in the iPhone keychain and only used to call the Claude API from your phone.
+4. On first launch a short setup asks about you (age, height, weight, activity, goal) and suggests daily calorie and macro goals. You can skip it and edit goals later in Settings.
+5. In the app, open **Settings** (or the last setup step) and paste an Anthropic API key (from https://console.anthropic.com/settings/keys). It is stored in the iPhone keychain and only used to call the Claude API from your phone.
 
 ## How it works
 
@@ -27,12 +28,18 @@ Built with Expo (React Native, TypeScript), so it runs on an iPhone from a Windo
 
 ```
 src/app/            routes (Expo Router)
+  _layout.tsx       root stack; holds the splash until settings load, shows onboarding on first launch
+  onboarding.tsx    first-launch setup (src/features/onboarding/)
   (tabs)/index.tsx  Today: daily totals and meals
   (tabs)/settings.tsx  API keys and daily goals
   add.tsx           take or choose a photo, review, save
   entry.tsx         view, edit or delete a logged meal
 src/lib/            analyze (Claude), usda, recognize (pipeline), logStore, settings
-src/components/     shared UI pieces
+src/ui/             design system: theme.ts (light + dark colors, spacing, type) and components
+                    (Screen, Card, Button, EmptyState, LoadingState/Skeleton, ProgressRing, MacroBar,
+                    SectionHeader, OptionList, Segmented, NumberField). Import from '../ui'.
+src/features/onboarding/  setup flow and goals.ts (Mifflin-St Jeor goal calculator, unit-tested)
+src/components/     screen-specific UI pieces (theme.ts re-exports src/ui/theme)
 src/types/          NutritionFacts / Nutrients, log types
 ```
 
@@ -46,3 +53,9 @@ For other features: `getDayTotals(date)`, `logMeal(name, facts, meal?)` in `src/
 ## Installing without Expo Go
 
 Expo Go is fine for daily use while developing. For a standalone app icon on your phone, build with EAS (`npx eas-cli@latest build -p ios`), which needs an Apple Developer account.
+
+## Tests
+
+`npm test` runs the unit tests (`src/**/__tests__`) with Node's test runner.
+
+The app icon and splash screen only show in a real build (EAS or a development build). Expo Go shows its own.

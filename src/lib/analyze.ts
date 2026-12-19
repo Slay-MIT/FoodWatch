@@ -1,6 +1,8 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { betaZodOutputFormat } from '@anthropic-ai/sdk/helpers/beta/zod';
 import * as z from 'zod/v4';
+import { secureFetch } from './security/net';
+import { cleanText } from './security/validate';
 
 /**
  * Sends a meal photo to Claude and gets back the foods it sees, an estimated
@@ -66,10 +68,17 @@ export async function analyzeMealPhoto(opts: {
 
   // The key belongs to the app's own user and stays on their phone,
   // so calling the API from the device is acceptable here.
-  const client = new Anthropic({ apiKey: opts.apiKey, dangerouslyAllowBrowser: true, timeout: 90_000 });
+  const client = new Anthropic({
+    apiKey: opts.apiKey,
+    baseURL: 'https://api.anthropic.com',
+    dangerouslyAllowBrowser: true,
+    timeout: 90_000,
+    fetch: (url, init) => secureFetch(url, { ...init, timeoutMs: 120_000 }),
+  });
 
-  const text = opts.note?.trim()
-    ? `Log this meal. Note from me: ${opts.note.trim()}`
+  const note = cleanText(opts.note ?? '', 500);
+  const text = note
+    ? `Log this meal. Note from me: ${note}`
     : 'Log this meal.';
 
   const response = await client.beta.messages.parse({

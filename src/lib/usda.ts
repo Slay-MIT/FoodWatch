@@ -1,3 +1,5 @@
+import { secureFetch } from './security/net';
+import { cleanText } from './security/validate';
 import { ZERO_NUTRIENTS, type Nutrients } from '../types/nutrition';
 
 /**
@@ -49,7 +51,7 @@ function nutrientsFrom(food: FdcFood): Nutrients | null {
 const cache = new Map<string, UsdaMatch | null>();
 
 export async function searchUsda(query: string, apiKey: string): Promise<UsdaMatch | null> {
-  const q = query.trim().toLowerCase();
+  const q = cleanText(query, 100).toLowerCase();
   if (!q) return null;
   if (cache.has(q)) return cache.get(q)!;
 
@@ -59,10 +61,8 @@ export async function searchUsda(query: string, apiKey: string): Promise<UsdaMat
     pageSize: '5',
     api_key: apiKey || 'DEMO_KEY',
   });
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 10_000);
   try {
-    const res = await fetch(`${BASE}?${params}`, { signal: controller.signal });
+    const res = await secureFetch(`${BASE}?${params}`, { timeoutMs: 10_000 });
     if (!res.ok) return null; // don't cache failures (e.g. DEMO_KEY rate limit)
     const body = (await res.json()) as { foods?: FdcFood[] };
     let match: UsdaMatch | null = null;
@@ -77,8 +77,32 @@ export async function searchUsda(query: string, apiKey: string): Promise<UsdaMat
     return match;
   } catch {
     return null;
-  } finally {
-    clearTimeout(timer);
+  }
+}
+
+/** Several matches for a search box. Uncached; callers should debounce. */
+export async function searchUsdaList(query: string, apiKey: string, limit = 6): Promise<UsdaMatch[]> {
+  const q = cleanText(query, 100).toLowerCase();
+  if (!q) return [];
+  const params = new URLSearchParams({
+    query: q,
+    dataType: 'Foundation,SR Legacy',
+    pageSize: String(limit * 2),
+    api_key: apiKey || 'DEMO_KEY',
+  });
+  try {
+    const res = await secureFetch(`${BASE}?${params}`, { timeoutMs: 10_000 });
+    if (!res.ok) return [];
+    const body = (await res.json()) as { foods?: FdcFood[] };
+    const out: UsdaMatch[] = [];
+    for (const food of body.foods ?? []) {
+      const per100g = nutrientsFrom(food);
+      if (per100g) out.push({ fdcId: food.fdcId, description: food.description, per100g });
+      if (out.length >= limit) break;
+    }
+    return out;
+  } catch {
+    return [];
   }
 }
 
