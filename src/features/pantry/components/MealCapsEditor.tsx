@@ -1,3 +1,4 @@
+import { ScreenHeader } from '../../../ui';
 import { useEffect, useState } from 'react';
 import { Modal, Pressable, Text, TextInput, View } from 'react-native';
 import { DEFAULT_MEAL_CAPS, saveMealCaps, type MealCaps } from '../pantrySettings';
@@ -39,15 +40,7 @@ export function MealCapsEditor({ visible, caps, onClose }: { visible: boolean; c
   return (
     <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
       <View style={{ flex: 1, backgroundColor: colors.bg }}>
-        <View style={{ flexDirection: 'row', justifyContent: 'space-between', padding: 16 }}>
-          <Pressable onPress={onClose} hitSlop={10}>
-            <Text style={{ fontSize: 16, color: colors.accent }}>Cancel</Text>
-          </Pressable>
-          <Text style={s.title}>Meal size limits</Text>
-          <Pressable onPress={save} hitSlop={10}>
-            <Text style={{ fontSize: 16, color: colors.accent, fontWeight: '600' }}>Save</Text>
-          </Pressable>
-        </View>
+        <ScreenHeader title="Meal size limits" left={{ label: 'Cancel', onPress: onClose }} right={{ label: 'Save', primary: true, onPress: save }} />
         <Text style={[s.muted, { marginHorizontal: 16, marginBottom: 8 }]}>
           The most calories a suggested meal can have. Meals are also kept within what's left of today's goal.
         </Text>

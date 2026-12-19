@@ -1,3 +1,4 @@
+import { ScreenHeader } from '../../../ui';
 import { useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
@@ -219,15 +220,11 @@ export function ItemEditor({ visible, item, onClose }: { visible: boolean; item?
   return (
     <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
       <KeyboardAvoidingView style={{ flex: 1, backgroundColor: colors.bg }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-        <View style={{ flexDirection: 'row', justifyContent: 'space-between', padding: 16 }}>
-          <Pressable onPress={onClose} hitSlop={10}>
-            <Text style={{ fontSize: 16, color: colors.accent }}>Cancel</Text>
-          </Pressable>
-          <Text style={s.title}>{item ? 'Edit item' : 'Add to pantry'}</Text>
-          <Pressable onPress={save} hitSlop={10}>
-            <Text style={{ fontSize: 16, color: colors.accent, fontWeight: '600' }}>Save</Text>
-          </Pressable>
-        </View>
+        <ScreenHeader
+          title={item ? 'Edit item' : 'Add to pantry'}
+          left={{ label: 'Cancel', onPress: onClose }}
+          right={{ label: 'Save', primary: true, onPress: save }}
+        />
         <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: 40 }}>
           <View style={{ paddingHorizontal: 16 }}>
             <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-end' }}>

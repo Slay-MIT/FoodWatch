@@ -1,8 +1,9 @@
 import { Image } from 'expo-image';
 import * as ImagePicker from 'expo-image-picker';
-import { router, Stack, useLocalSearchParams } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, KeyboardAvoidingView, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { ItemsEditor } from '../components/ItemsEditor';
 import { MealPicker } from '../components/MealPicker';
 import { TotalsLine } from '../components/TotalsLine';
@@ -14,6 +15,7 @@ import { recognizeMeal } from '../lib/recognize';
 import { getSettings, loadSettings } from '../lib/settings';
 import type { FoodItem, Meal } from '../types/log';
 import { sumNutrients } from '../types/nutrition';
+import { ScreenHeader } from '../ui';
 
 type Phase =
   | { kind: 'picking' }
@@ -119,22 +121,13 @@ export default function AddMealScreen() {
   const totals = sumNutrients(items.map(itemNutrients));
 
   return (
-    <KeyboardAvoidingView behavior="padding" style={{ flex: 1, backgroundColor: t.bg }}>
-      <Stack.Screen
-        options={{
-          headerLeft: () => (
-            <Pressable onPress={() => router.back()} hitSlop={8}>
-              <Text style={{ color: t.accent, fontSize: 17 }}>Cancel</Text>
-            </Pressable>
-          ),
-          headerRight: () =>
-            phase.kind === 'review' ? (
-              <Pressable onPress={save} disabled={saving || !items.length} hitSlop={8}>
-                <Text style={{ color: items.length ? t.accent : t.muted, fontSize: 17, fontWeight: '700' }}>Save</Text>
-              </Pressable>
-            ) : null,
-        }}
+    <SafeAreaView style={{ flex: 1, backgroundColor: t.bg }} edges={['top']}>
+      <ScreenHeader
+        title="Log a meal"
+        left={{ label: 'Cancel', onPress: () => router.back() }}
+        right={phase.kind === 'review' ? { label: 'Save', primary: true, onPress: save, disabled: saving || !items.length } : undefined}
       />
+      <KeyboardAvoidingView behavior="padding" style={{ flex: 1 }}>
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         {photoUri ? <Image source={{ uri: photoUri }} style={styles.photo} contentFit="cover" /> : null}
 
@@ -175,7 +168,8 @@ export default function AddMealScreen() {
           </>
         ) : null}
       </ScrollView>
-    </KeyboardAvoidingView>
+      </KeyboardAvoidingView>
+    </SafeAreaView>
   );
 }
 

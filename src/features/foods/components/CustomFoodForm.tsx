@@ -6,7 +6,7 @@ import { canRecognizeText, recognizeText } from '../../../lib/ml/runner';
 import { cleanText } from '../../../lib/security/validate';
 import type { FoodItem } from '../../../types/log';
 import type { Nutrients } from '../../../types/nutrition';
-import { Button, NumberField, Segmented, font, radius, space, useTheme } from '../../../ui';
+import { Button, NumberField, ScreenHeader, Segmented, font, radius, space, useTheme } from '../../../ui';
 import { parseNutritionLabel } from '../../pantry/labelParser';
 import { customFoodToItem, kcalFromMacros, looksImplausible, type MyFood } from '../convert';
 import { saveMyFood } from '../myFoods';
@@ -176,15 +176,11 @@ export function CustomFoodForm({
   return (
     <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
       <KeyboardAvoidingView style={{ flex: 1, backgroundColor: t.bg }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-        <View style={styles.header}>
-          <Pressable onPress={onClose} hitSlop={10}>
-            <Text style={{ fontSize: 17, color: t.accent }}>Cancel</Text>
-          </Pressable>
-          <Text style={[font.headline, { color: t.text }]}>{editing ? 'Edit saved food' : 'Custom food'}</Text>
-          <Pressable onPress={submit} hitSlop={10}>
-            <Text style={{ fontSize: 17, color: valid ? t.accent : t.faint, fontWeight: '700' }}>{editing ? 'Save' : 'Add'}</Text>
-          </Pressable>
-        </View>
+        <ScreenHeader
+          title={editing ? 'Edit food' : 'Custom food'}
+          left={{ label: 'Cancel', onPress: onClose }}
+          right={{ label: editing ? 'Save' : 'Add', primary: true, onPress: submit, disabled: !valid }}
+        />
         <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
           <View>
             <View style={styles.labelRow}>
@@ -289,7 +285,6 @@ export function CustomFoodForm({
 }
 
 const styles = StyleSheet.create({
-  header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', padding: space.lg },
   content: { padding: space.lg, gap: space.lg, paddingBottom: 48 },
   labelRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-end', marginBottom: 6 },
   label: { fontSize: 13, fontWeight: '600' },

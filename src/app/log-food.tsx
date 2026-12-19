@@ -1,6 +1,7 @@
-import { router, Stack, useLocalSearchParams } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
-import { Alert, KeyboardAvoidingView, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Alert, KeyboardAvoidingView, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { ItemsEditor } from '../components/ItemsEditor';
 import { MealPicker } from '../components/MealPicker';
 import { TotalsLine } from '../components/TotalsLine';
@@ -13,7 +14,7 @@ import { BarcodeScanner } from '../features/pantry/components/BarcodeScanner';
 import { lookupBarcode, type BarcodeFood } from '../features/pantry/openFoodFacts';
 import type { FoodItem, Meal } from '../types/log';
 import { sumNutrients, ZERO_NUTRIENTS } from '../types/nutrition';
-import { Button, font, space, useTheme } from '../ui';
+import { Button, ScreenHeader, font, space, useTheme } from '../ui';
 
 /**
  * Log a meal without a photo: search saved, pantry, built-in and USDA foods,
@@ -89,21 +90,13 @@ export default function LogFoodScreen() {
   const totals = sumNutrients(items.map(itemNutrients));
 
   return (
-    <KeyboardAvoidingView behavior="padding" style={{ flex: 1, backgroundColor: t.bg }}>
-      <Stack.Screen
-        options={{
-          headerLeft: () => (
-            <Pressable onPress={() => router.back()} hitSlop={8}>
-              <Text style={{ color: t.accent, fontSize: 17 }}>Cancel</Text>
-            </Pressable>
-          ),
-          headerRight: () => (
-            <Pressable onPress={save} disabled={saving || !items.length} hitSlop={8}>
-              <Text style={{ color: items.length ? t.accent : t.faint, fontSize: 17, fontWeight: '700' }}>Save</Text>
-            </Pressable>
-          ),
-        }}
+    <SafeAreaView style={{ flex: 1, backgroundColor: t.bg }} edges={['top']}>
+      <ScreenHeader
+        title="Add food"
+        left={{ label: 'Cancel', onPress: () => router.back() }}
+        right={{ label: 'Save', primary: true, onPress: save, disabled: saving || !items.length }}
       />
+      <KeyboardAvoidingView behavior="padding" style={{ flex: 1 }}>
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         {items.length > 0 ? (
           <>
@@ -136,6 +129,7 @@ export default function LogFoodScreen() {
           <Button title={saving ? 'Saving…' : 'Save to log'} onPress={save} loading={saving} style={{ marginTop: space.md }} />
         ) : null}
       </ScrollView>
+      </KeyboardAvoidingView>
 
       <BarcodeScanner
         visible={scanning}
@@ -156,7 +150,7 @@ export default function LogFoodScreen() {
           if (item) add(item, saved);
         }}
       />
-    </KeyboardAvoidingView>
+    </SafeAreaView>
   );
 }
 
