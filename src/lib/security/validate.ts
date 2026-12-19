@@ -31,6 +31,16 @@ const FoodItemSchema = z.object({
   confidence: z.enum(['low', 'medium', 'high']),
 });
 
+export const ProfileSchema = z.object({
+  sex: z.string().max(20),
+  age: z.number().finite().min(1).max(120),
+  heightCm: z.number().finite().min(30).max(300),
+  weightKg: z.number().finite().min(10).max(500),
+  activity: z.string().max(30),
+  goal: z.string().max(30),
+  units: z.string().max(20),
+});
+
 export const LogEntrySchema = z.object({
   id: text(64),
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
@@ -80,4 +90,31 @@ export function cleanText(s: string, max = 500): string {
 /** API keys are short single-line tokens; reject anything else before it reaches the keychain. */
 export function isPlausibleApiKey(s: string): boolean {
   return s === '' || /^[A-Za-z0-9_\-]{8,256}$/.test(s);
+}
+
+const PantryItemSchema = z.object({
+  id: text(64),
+  name: text(200),
+  quantity: num,
+  unit: z.enum(['g', 'ml', 'pcs']),
+  gramsPerPiece: num.optional(),
+  per100g: NutrientsSchema.pick({ calories: true, protein: true, carbs: true, fat: true, fiber: true }),
+  tags: z.array(text(40)).max(50),
+  expiresOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  catalogId: text(100).optional(),
+});
+
+/** Parse the stored pantry; keeps valid items and drops anything malformed. */
+export function parsePantry(json: string): z.infer<typeof PantryItemSchema>[] {
+  let data: unknown;
+  try {
+    data = JSON.parse(json);
+  } catch {
+    return [];
+  }
+  if (!Array.isArray(data)) return [];
+  return data.flatMap((d) => {
+    const r = PantryItemSchema.safeParse(d);
+    return r.success ? [r.data] : [];
+  });
 }

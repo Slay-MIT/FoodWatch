@@ -105,7 +105,7 @@ function SecuritySection() {
       </View>
       <Text style={{ color: t.muted }}>
         Asks for Face ID (or your passcode) when FoodWatch opens and after 30 seconds away. Your food log and goals are always stored
-        encrypted on this phone, and the app only talks to Anthropic and USDA over HTTPS.
+        encrypted on this phone, and the app only talks to Anthropic, USDA and Open Food Facts over HTTPS.
       </Text>
     </Section>
   );

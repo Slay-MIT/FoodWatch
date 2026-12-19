@@ -11,6 +11,7 @@ import { grams, kcal } from '../../lib/format';
 import { dayNutrients, entryNutrients, useDayEntries } from '../../lib/logStore';
 import { useSettings } from '../../lib/settings';
 import { MEAL_LABELS, MEALS, type LogEntry } from '../../types/log';
+import { EmptyState, SkeletonCard } from '../../ui';
 
 export default function TodayScreen() {
   const t = useTheme();
@@ -68,10 +69,19 @@ export default function TodayScreen() {
           );
         })}
 
+        {entries === undefined ? (
+          <>
+            <SkeletonCard />
+            <SkeletonCard />
+          </>
+        ) : null}
+
         {entries && entries.length === 0 ? (
-          <Text style={[styles.empty, { color: t.muted }]}>
-            Nothing logged {isToday ? 'yet today' : 'on this day'}. Snap a photo of your meal to start.
-          </Text>
+          <EmptyState
+            icon={isToday ? 'camera-outline' : 'calendar-outline'}
+            title={isToday ? 'Nothing logged yet today' : 'Nothing logged on this day'}
+            message={isToday ? 'Tap Snap meal to photograph your food and FoodWatch will work out the calories.' : undefined}
+          />
         ) : null}
         <View style={{ height: 96 }} />
       </ScrollView>
@@ -129,7 +139,6 @@ const styles = StyleSheet.create({
   mealTitle: { fontSize: 18, fontWeight: '700' },
   entry: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 10, borderRadius: 14 },
   thumb: { width: 56, height: 56, borderRadius: 10 },
-  empty: { textAlign: 'center', marginTop: 24, fontSize: 15, lineHeight: 21 },
   fabRow: { position: 'absolute', right: 16, bottom: 16, flexDirection: 'row', gap: 10, alignItems: 'center' },
   fab: { flexDirection: 'row', gap: 8, alignItems: 'center', paddingHorizontal: 20, height: 52, borderRadius: 26 },
   fabSmall: { width: 52, height: 52, borderRadius: 26, alignItems: 'center', justifyContent: 'center' },

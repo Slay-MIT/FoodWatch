@@ -9,13 +9,16 @@
     "ios": {
       "supportsTablet": false,
       "bundleIdentifier": "com.foodwatch.app",
+      "infoPlist": {
+        "ITSAppUsesNonExemptEncryption": false
+      },
       "config": {
         "usesNonExemptEncryption": false
       }
     },
     "android": {
       "adaptiveIcon": {
-        "backgroundColor": "#E6F4FE",
+        "backgroundColor": "#1F9D55",
         "foregroundImage": "./assets/android-icon-foreground.png",
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
@@ -28,11 +31,31 @@
     "scheme": "foodwatch",
     "plugins": [
       "expo-router",
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/splash-icon.png",
+          "imageWidth": 160,
+          "resizeMode": "contain",
+          "backgroundColor": "#FFFFFF",
+          "dark": {
+            "image": "./assets/splash-icon.png",
+            "backgroundColor": "#000000"
+          }
+        }
+      ],
       "expo-secure-store",
       [
         "expo-local-authentication",
         {
           "faceIDPermission": "FoodWatch uses Face ID to keep your food log private."
+        }
+      ],
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "FoodWatch uses the camera to scan barcodes on food packages and to photograph your meals.",
+          "recordAudioAndroid": false
         }
       ],
       [

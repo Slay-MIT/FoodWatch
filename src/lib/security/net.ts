@@ -7,7 +7,7 @@
  *   by a crafted value.
  * - No cookies or cached credentials are sent, and every request has a timeout.
  */
-export const ALLOWED_HOSTS = new Set(['api.anthropic.com', 'api.nal.usda.gov']);
+export const ALLOWED_HOSTS = new Set(['api.anthropic.com', 'api.nal.usda.gov', 'world.openfoodfacts.org']);
 
 export class BlockedRequestError extends Error {}
 
