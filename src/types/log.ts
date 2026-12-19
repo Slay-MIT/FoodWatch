@@ -12,7 +12,11 @@ export const MEAL_LABELS: Record<Meal, string> = {
 /** Where the nutrition numbers for a food came from. */
 export type NutritionSource =
   | { kind: 'usda'; fdcId: number; description: string }
-  | { kind: 'ai' };
+  | { kind: 'ai' }
+  /** Typed in or picked by the user: their own food, the built-in list, a barcode, or the pantry. */
+  | { kind: 'manual'; from: ManualSource };
+
+export type ManualSource = 'custom' | 'catalog' | 'barcode' | 'pantry';
 
 /** One food on the log, e.g. "Grilled chicken breast, 150 g". */
 export type FoodItem = {

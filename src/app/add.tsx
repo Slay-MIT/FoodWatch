@@ -155,6 +155,7 @@ export default function AddMealScreen() {
               <Button label="Try again" onPress={() => photoUri && analyze(photoUri, note)} primary />
               <Button label="Retake" onPress={() => pick('camera')} />
             </View>
+            <Button label="Enter it by hand instead" onPress={() => router.replace({ pathname: '/log-food', params: { date } })} />
           </View>
         ) : null}
 

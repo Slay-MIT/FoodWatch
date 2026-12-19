@@ -10,10 +10,16 @@ export function BarcodeScanner({
   visible,
   onFound,
   onClose,
+  lookup = lookupBarcode,
+  onNotFound,
 }: {
   visible: boolean;
   onFound: (food: BarcodeFood) => void;
   onClose: () => void;
+  /** Where to look the code up. Defaults to Open Food Facts. */
+  lookup?: (code: string) => Promise<BarcodeFood | null>;
+  /** When set, a not-found code offers "Enter it by hand" and passes the code back. */
+  onNotFound?: (code: string) => void;
 }) {
   const { colors, s } = usePantryStyles();
   const [permission, requestPermission] = useCameraPermissions();
@@ -32,7 +38,7 @@ export function BarcodeScanner({
     if (busy.current) return;
     busy.current = true;
     setState({ kind: 'looking', code: data });
-    const food = await lookupBarcode(data);
+    const food = await lookup(data);
     if (food) {
       onFound(food);
     } else {
@@ -78,6 +84,11 @@ export function BarcodeScanner({
               <Pressable onPress={rescan} style={[s.button, { marginTop: 12 }]}>
                 <Text style={s.buttonText}>Scan again</Text>
               </Pressable>
+              {onNotFound && (
+                <Pressable onPress={() => onNotFound(state.code)} style={{ marginTop: 12, alignItems: 'center' }} hitSlop={8}>
+                  <Text style={{ color: colors.accent, fontSize: 16, fontWeight: '600' }}>Enter it by hand</Text>
+                </Pressable>
+              )}
             </View>
           )}
         </View>

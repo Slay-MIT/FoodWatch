@@ -27,6 +27,7 @@ const FoodItemSchema = z.object({
   source: z.union([
     z.object({ kind: z.literal('usda'), fdcId: z.number().int(), description: text(300) }),
     z.object({ kind: z.literal('ai') }),
+    z.object({ kind: z.literal('manual'), from: z.enum(['custom', 'catalog', 'barcode', 'pantry']) }),
   ]),
   confidence: z.enum(['low', 'medium', 'high']),
 });
@@ -115,6 +116,31 @@ export function parsePantry(json: string): z.infer<typeof PantryItemSchema>[] {
   if (!Array.isArray(data)) return [];
   return data.flatMap((d) => {
     const r = PantryItemSchema.safeParse(d);
+    return r.success ? [r.data] : [];
+  });
+}
+
+const MyFoodSchema = z.object({
+  id: text(64),
+  name: text(200),
+  per100g: NutrientsSchema,
+  servingGrams: num.optional(),
+  barcode: z.string().regex(/^\d{6,14}$/).optional(),
+  from: z.enum(['custom', 'barcode']),
+  lastUsed: text(40),
+});
+
+/** Parse the stored "My foods" list; keeps valid foods and drops anything malformed. */
+export function parseMyFoods(json: string): z.infer<typeof MyFoodSchema>[] {
+  let data: unknown;
+  try {
+    data = JSON.parse(json);
+  } catch {
+    return [];
+  }
+  if (!Array.isArray(data)) return [];
+  return data.flatMap((d) => {
+    const r = MyFoodSchema.safeParse(d);
     return r.success ? [r.data] : [];
   });
 }
