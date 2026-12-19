@@ -9,9 +9,6 @@
     "ios": {
       "supportsTablet": false,
       "bundleIdentifier": "com.foodwatch.app",
-      "infoPlist": {
-        "ITSAppUsesNonExemptEncryption": false
-      },
       "config": {
         "usesNonExemptEncryption": false
       }
@@ -46,16 +43,16 @@
       ],
       "expo-secure-store",
       [
-        "expo-local-authentication",
-        {
-          "faceIDPermission": "FoodWatch uses Face ID to keep your food log private."
-        }
-      ],
-      [
         "expo-camera",
         {
           "cameraPermission": "FoodWatch uses the camera to scan barcodes on food packages and to photograph your meals.",
           "recordAudioAndroid": false
+        }
+      ],
+      [
+        "expo-local-authentication",
+        {
+          "faceIDPermission": "FoodWatch uses Face ID to keep your food log private."
         }
       ],
       [
