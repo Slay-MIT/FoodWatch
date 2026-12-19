@@ -82,6 +82,36 @@ export async function searchUsda(query: string, apiKey: string): Promise<UsdaMat
   }
 }
 
+/** Several matches for a search box. Uncached; callers should debounce. */
+export async function searchUsdaList(query: string, apiKey: string, limit = 6): Promise<UsdaMatch[]> {
+  const q = query.trim().toLowerCase();
+  if (!q) return [];
+  const params = new URLSearchParams({
+    query: q,
+    dataType: 'Foundation,SR Legacy',
+    pageSize: String(limit * 2),
+    api_key: apiKey || 'DEMO_KEY',
+  });
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 10_000);
+  try {
+    const res = await fetch(`${BASE}?${params}`, { signal: controller.signal });
+    if (!res.ok) return [];
+    const body = (await res.json()) as { foods?: FdcFood[] };
+    const out: UsdaMatch[] = [];
+    for (const food of body.foods ?? []) {
+      const per100g = nutrientsFrom(food);
+      if (per100g) out.push({ fdcId: food.fdcId, description: food.description, per100g });
+      if (out.length >= limit) break;
+    }
+    return out;
+  } catch {
+    return [];
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /**
  * Accept the USDA value only when it is in the same ballpark as Claude's estimate.
  * A search can return a raw or dried version of a cooked food, which would be far off.

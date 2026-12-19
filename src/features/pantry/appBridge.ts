@@ -4,6 +4,7 @@
  */
 import { getDayTotals, logMeal } from '../../lib/logStore';
 import { getSettings, loadSettings } from '../../lib/settings';
+import { searchUsdaList } from '../../lib/usda';
 import type { NutritionFacts } from '../../types/nutrition';
 import { remainingFrom } from './suggest';
 import type { MealType } from './types';
@@ -37,4 +38,21 @@ export function mealTypeNow(date = new Date()): MealType {
   if (m >= 12 * 60 && m < 15 * 60) return 'lunch';
   if (m >= 18 * 60 + 30 && m < 23 * 60 + 30) return 'dinner';
   return 'snack';
+}
+
+/** USDA foods for the add-item search, with nutrition per 100 g. */
+export async function searchFoodDatabase(query: string): Promise<{ id: string; name: string; per100g: NutritionFacts }[]> {
+  await loadSettings();
+  const matches = await searchUsdaList(query, getSettings().usdaKey);
+  return matches.map((m) => ({
+    id: `usda-${m.fdcId}`,
+    name: m.description,
+    per100g: {
+      calories: Math.round(m.per100g.calories),
+      protein: Math.round(m.per100g.protein * 10) / 10,
+      carbs: Math.round(m.per100g.carbs * 10) / 10,
+      fat: Math.round(m.per100g.fat * 10) / 10,
+      fiber: Math.round(m.per100g.fiber * 10) / 10,
+    },
+  }));
 }

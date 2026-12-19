@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
+  ActivityIndicator,
   Alert,
   KeyboardAvoidingView,
   Modal,
@@ -10,7 +11,8 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { searchCatalog, type CatalogFood } from '../foodCatalog';
+import { searchFoodDatabase } from '../appBridge';
+import { guessTags, searchCatalog, type CatalogFood } from '../foodCatalog';
 import { addPantryItem, itemFromCatalog, removePantryItem, updatePantryItem } from '../pantryStore';
 import type { FoodTag, NutritionFacts, PantryItem, Unit } from '../types';
 import { Chips } from './Chips';
@@ -74,12 +76,39 @@ export function ItemEditor({ visible, item, onClose }: { visible: boolean; item?
   }, [visible, item]);
 
   const matches = useMemo(() => (picked || item ? [] : searchCatalog(name, 6)), [name, picked, item]);
+  const [usda, setUsda] = useState<CatalogFood[]>([]);
+  const [usdaBusy, setUsdaBusy] = useState(false);
+
+  // Search USDA FoodData Central as the user types, for foods beyond the built-in list.
+  useEffect(() => {
+    const q = name.trim();
+    if (picked || item || q.length < 3) {
+      setUsda([]);
+      setUsdaBusy(false);
+      return;
+    }
+    let alive = true;
+    setUsdaBusy(true);
+    const timer = setTimeout(async () => {
+      const found = await searchFoodDatabase(q).catch(() => []);
+      if (!alive) return;
+      setUsda(found.map((f) => ({ ...f, defaultUnit: 'g' as Unit, tags: guessTags(f.name) })));
+      setUsdaBusy(false);
+    }, 500);
+    return () => {
+      alive = false;
+      clearTimeout(timer);
+    };
+  }, [name, picked, item]);
+
   const isCustom = !item && !picked && name.trim().length > 1;
+  const needsRole = isCustom || (picked !== null && picked.tags.length === 0);
 
   const pick = (food: CatalogFood) => {
     setPicked(food);
     setName(food.name);
     setUnit(food.defaultUnit);
+    setUsda([]);
   };
 
   const save = async () => {
@@ -92,7 +121,13 @@ export function ItemEditor({ visible, item, onClose }: { visible: boolean; item?
     if (item) {
       await updatePantryItem(item.id, { quantity: qty, unit, ...(expiresOn ? { expiresOn } : {}) });
     } else if (picked) {
-      await addPantryItem({ ...itemFromCatalog(picked, qty, expiresOn), unit });
+      const base = itemFromCatalog(picked, qty, expiresOn);
+      await addPantryItem({
+        ...base,
+        unit,
+        gramsPerPiece: unit === 'pcs' ? base.gramsPerPiece ?? 100 : base.gramsPerPiece,
+        tags: picked.tags.length ? picked.tags : [role],
+      });
     } else {
       const per100g: NutritionFacts = {
         calories: num(manual.calories),
@@ -163,6 +198,18 @@ export function ItemEditor({ visible, item, onClose }: { visible: boolean; item?
                 </Text>
               </Pressable>
             ))}
+            {usda.length > 0 && (
+              <Text style={[s.label, { marginTop: 12 }]}>From the USDA food database</Text>
+            )}
+            {usda.map((m) => (
+              <Pressable key={m.id} onPress={() => pick(m)} style={{ paddingVertical: 10, borderBottomWidth: 1, borderColor: colors.border }}>
+                <Text style={{ fontSize: 15, color: colors.text }}>{m.name}</Text>
+                <Text style={s.muted}>
+                  {m.per100g.calories} kcal · {m.per100g.protein} g protein per 100 g
+                </Text>
+              </Pressable>
+            ))}
+            {usdaBusy && <ActivityIndicator style={{ marginTop: 10 }} color={colors.muted} />}
             {picked && (
               <Text style={[s.muted, { marginTop: 6 }]}>
                 Per 100 g: {picked.per100g.calories} kcal, {picked.per100g.protein} g protein, {picked.per100g.carbs} g carbs,{' '}
@@ -182,15 +229,20 @@ export function ItemEditor({ visible, item, onClose }: { visible: boolean; item?
           <Text style={[s.label, { marginHorizontal: 16 }]}>{item ? 'Reset use-by' : 'Use within'}</Text>
           <Chips options={EXPIRY} value={expiry} onChange={setExpiry} />
 
-          {isCustom && (
+          {needsRole && (
             <View style={{ paddingHorizontal: 16 }}>
-              <Text style={[s.muted, { marginTop: 16 }]}>
-                Not in the food list. Enter nutrition per 100 g from the label so meal ideas can count it.
-              </Text>
-              <Text style={s.label}>What is it?</Text>
+              <Text style={s.label}>What is it? (used to build meals)</Text>
               <View style={{ marginHorizontal: -16 }}>
                 <Chips options={CUSTOM_ROLES} value={role} onChange={setRole} />
               </View>
+            </View>
+          )}
+
+          {isCustom && (
+            <View style={{ paddingHorizontal: 16 }}>
+              <Text style={[s.muted, { marginTop: 16 }]}>
+                Not found? Pick a match above, or enter nutrition per 100 g from the label.
+              </Text>
               {(['calories', 'protein', 'carbs', 'fat', 'fiber'] as const).map((k) => (
                 <View key={k} style={{ flexDirection: 'row', alignItems: 'center', marginTop: 8 }}>
                   <Text style={{ width: 90, color: colors.text }}>{k === 'calories' ? 'kcal' : `${k} (g)`}</Text>

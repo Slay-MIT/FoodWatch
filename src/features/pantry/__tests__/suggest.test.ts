@@ -87,3 +87,12 @@ test('remainingFrom floors at zero', () => {
 test('empty pantry gives no suggestions', () => {
   assert.deepEqual(suggestMeals([], { today }), []);
 });
+
+test('guessTags maps USDA names to meal roles', async () => {
+  const { guessTags } = await import('../foodCatalog');
+  assert.deepEqual(guessTags('Chicken, broilers or fryers, breast, meat only, raw'), ['leanProtein', 'protein']);
+  assert.deepEqual(guessTags('Peanut butter, smooth style'), ['nut', 'fat']);
+  assert.deepEqual(guessTags('Rice, white, long-grain, raw'), ['rice', 'grain']);
+  assert.deepEqual(guessTags('Spinach, raw'), ['leafyGreen', 'vegetable']);
+  assert.deepEqual(guessTags('Gelatin desserts'), []);
+});

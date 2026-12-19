@@ -106,3 +106,33 @@ export function searchCatalog(query: string, limit = 8): CatalogFood[] {
     [c.name, ...(c.aliases ?? [])].some((n) => n.toLowerCase().includes(q)),
   ).slice(0, limit);
 }
+
+const TAG_KEYWORDS: [RegExp, FoodTag[]][] = [
+  [/\b(chicken|turkey|fish|salmon|tuna|cod|shrimp|prawn|tofu|tempeh|seitan)\b/, ['leanProtein', 'protein']],
+  [/\b(beef|pork|lamb|mutton|sausage|bacon|ham)\b/, ['protein']],
+  [/\begg/, ['egg', 'protein']],
+  [/\b(yogurt|yoghurt|curd|skyr)\b/, ['yogurt', 'dairy']],
+  [/\b(cheese|paneer)\b/, ['cheese', 'dairy']],
+  [/\bmilk\b/, ['dairy']],
+  [/\b(lentil|bean|chickpea|pea|dal|gram)s?\b/, ['legume']],
+  [/\b(oat|oats|oatmeal)\b/, ['oats', 'grain']],
+  [/\brice\b/, ['rice', 'grain']],
+  [/\b(pasta|spaghetti|macaroni|noodle)s?\b/, ['pasta', 'grain']],
+  [/\b(bread|bagel|bun)s?\b/, ['bread', 'grain']],
+  [/\b(tortilla|wrap|roti|chapati|naan|pita)s?\b/, ['tortilla', 'grain']],
+  [/\b(quinoa|couscous|barley|millet|bulgur)\b/, ['grain']],
+  [/\bpotato/, ['potato']],
+  [/\b(spinach|lettuce|kale|arugula|greens)\b/, ['leafyGreen', 'vegetable']],
+  [/\b(broccoli|carrot|pepper|onion|tomato|cucumber|zucchini|cauliflower|cabbage|mushroom|eggplant|okra|beans, snap|vegetable)s?\b/, ['vegetable']],
+  [/\b(apple|banana|berr|orange|mango|grape|pear|peach|kiwi|melon|pineapple|fruit)/, ['fruit']],
+  [/\b(almond|walnut|cashew|peanut|pistachio|nut|seed)s?\b/, ['nut', 'fat']],
+  [/\b(oil|butter|ghee|avocado)\b/, ['fat']],
+  [/\b(sauce|salsa|ketchup|dressing|chutney)\b/, ['sauce']],
+];
+
+/** GUESS at a food's meal roles from its name, for foods from the USDA search. Empty if unsure. */
+export function guessTags(name: string): FoodTag[] {
+  const n = name.toLowerCase();
+  for (const [re, tags] of TAG_KEYWORDS) if (re.test(n)) return tags;
+  return [];
+}

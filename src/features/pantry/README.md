@@ -10,14 +10,14 @@ Drop-in feature for the Expo app. Paths mirror the app repo:
   - `pantryStore.ts` AsyncStorage store (`foodwatch.pantry.v1`) and `usePantry()` hook
   - `appBridge.ts` the only file that calls the food log and settings
   - `PantryScreen.tsx`, `components/` UI: "Meal ideas" and "My pantry" segments, add/edit sheet
-  - `__tests__/suggest.test.ts` engine tests (node:test, 10 passing)
+  - `__tests__/suggest.test.ts` engine tests (node:test, 11 passing)
 - `src/app/(tabs)/pantry.tsx` tab route
 
 ## Needs from the base app
-- `src/types/nutrition.ts` with `NutritionFacts` (placeholder copy here, drop on merge)
+- `src/types/nutrition.ts` with `NutritionFacts`
 - `src/lib/logStore.ts`: `getDayTotals(date: 'YYYY-MM-DD'): Promise<NutritionFacts>` and `logMeal(name, facts, meal?)`
 - `src/lib/settings.ts`: `loadSettings()` then sync `getSettings().goals`
-- The two `src/lib/*` files here are placeholders so this type-checks alone. Drop them on merge.
+- `src/lib/usda.ts`: `searchUsdaList(query, key)` for the add-item search
 - Packages: `@react-native-async-storage/async-storage`, `react-native-safe-area-context`, `expo-router`
 
 ## Decided with the user
@@ -27,4 +27,4 @@ Drop-in feature for the Expo app. Paths mirror the app repo:
 
 ## Still guesses
 - Portions scale between 0.5x and 1.5x, rounded down to quarter servings, never more than what's in stock
-- Foods not in the catalog need nutrition per 100 g typed from the label
+- Adding a food searches the built-in list, then USDA FoodData Central. USDA foods get a meal role guessed from the name (`guessTags`); the user picks one when the guess is empty. Typing values from the label is the last resort.
