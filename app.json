@@ -43,6 +43,13 @@
       ],
       "expo-secure-store",
       [
+        "expo-camera",
+        {
+          "cameraPermission": "FoodWatch uses the camera to scan barcodes on food packages and to photograph your meals.",
+          "recordAudioAndroid": false
+        }
+      ],
+      [
         "expo-image-picker",
         {
           "cameraPermission": "FoodWatch uses the camera to photograph your meals so it can estimate their calories and nutrients.",

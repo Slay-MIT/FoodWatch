@@ -36,9 +36,7 @@ export default function TabsLayout() {
         listeners={tapHaptic}
         options={{ title: 'Today', headerShown: false, tabBarIcon: tabIcon('today') }}
       />
-      {/* Pantry tab (pantry thread adds src/app/(tabs)/pantry.tsx). Uncomment when it lands:
       <Tabs.Screen name="pantry" listeners={tapHaptic} options={{ title: 'Pantry', headerShown: false, tabBarIcon: tabIcon('basket') }} />
-      */}
       <Tabs.Screen name="settings" listeners={tapHaptic} options={{ title: 'Settings', tabBarIcon: tabIcon('settings') }} />
     </Tabs>
   );
