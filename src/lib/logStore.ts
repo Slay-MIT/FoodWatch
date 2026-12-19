@@ -1,13 +1,14 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Directory, File, Paths } from 'expo-file-system';
 import { useSyncExternalStore } from 'react';
 import type { FoodItem, LogEntry, Meal } from '../types/log';
 import { scaleNutrients, sumNutrients, ZERO_NUTRIENTS, type Nutrients, type NutritionFacts } from '../types/nutrition';
 import { dayKey, mealForTime } from './dates';
 import { newId } from './id';
+import { getSecureItem, setSecureItem } from './security/secureStorage';
+import { parseDay } from './security/validate';
 
 /**
- * Food log storage. Entries are kept in one AsyncStorage key per day
+ * Food log storage. Entries are kept encrypted, in one AsyncStorage key per day
  * ("foodwatch.log.YYYY-MM-DD"), and photos are copied into the app's
  * documents folder so they survive cache clean-up.
  */
@@ -25,20 +26,15 @@ function emit() {
 async function loadDay(date: string): Promise<LogEntry[]> {
   const cached = days.get(date);
   if (cached) return cached;
-  const raw = await AsyncStorage.getItem(PREFIX + date);
-  let entries: LogEntry[] = [];
-  if (raw) {
-    try {
-      entries = JSON.parse(raw);
-    } catch {}
-  }
+  const raw = await getSecureItem(PREFIX + date);
+  const entries: LogEntry[] = raw ? parseDay(raw) : [];
   days.set(date, entries);
   emit();
   return entries;
 }
 
 async function persist(date: string) {
-  await AsyncStorage.setItem(PREFIX + date, JSON.stringify(days.get(date) ?? []));
+  await setSecureItem(PREFIX + date, JSON.stringify(days.get(date) ?? []));
 }
 
 function keepPhoto(uri: string | undefined): string | undefined {

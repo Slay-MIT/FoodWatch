@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
-import { Alert, KeyboardAvoidingView, Linking, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Alert, KeyboardAvoidingView, Linking, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 import { useTheme } from '../../components/theme';
+import { setAppLockEnabled, useAppLock } from '../../lib/security/appLock';
 import { saveAnthropicKey, saveGoals, saveUsdaKey, useSettings } from '../../lib/settings';
 import { DEFAULT_GOALS, type Goals } from '../../types/log';
 
@@ -29,8 +30,13 @@ export default function SettingsScreen() {
   }, [s.loaded]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const saveKeys = async () => {
-    await saveAnthropicKey(anthropicKey);
-    await saveUsdaKey(usdaKey);
+    try {
+      await saveAnthropicKey(anthropicKey);
+      await saveUsdaKey(usdaKey);
+    } catch (e) {
+      Alert.alert('Not saved', e instanceof Error ? e.message : 'Could not save the keys.');
+      return;
+    }
     Alert.alert('Saved', 'Your keys are stored in the iPhone keychain.');
   };
 
@@ -47,6 +53,8 @@ export default function SettingsScreen() {
   return (
     <KeyboardAvoidingView behavior="padding" style={{ flex: 1, backgroundColor: t.bg }}>
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+        <SecuritySection />
+
         <Section title="AI food recognition">
           <Text style={{ color: t.muted }}>
             FoodWatch sends each meal photo to Claude to recognize the food. Paste an API key from the Anthropic Console. It stays on this
@@ -79,6 +87,27 @@ export default function SettingsScreen() {
         </Section>
       </ScrollView>
     </KeyboardAvoidingView>
+  );
+}
+
+function SecuritySection() {
+  const t = useTheme();
+  const lock = useAppLock();
+  const toggle = async (on: boolean) => {
+    const ok = await setAppLockEnabled(on);
+    if (!ok && on) Alert.alert('App lock not turned on', 'Set up Face ID or a passcode in iPhone Settings, then try again.');
+  };
+  return (
+    <Section title="Privacy & security">
+      <View style={styles.goalRow}>
+        <Text style={{ color: t.text, flex: 1, fontSize: 16 }}>Lock with Face ID</Text>
+        <Switch value={lock.enabled} onValueChange={(v) => void toggle(v)} />
+      </View>
+      <Text style={{ color: t.muted }}>
+        Asks for Face ID (or your passcode) when FoodWatch opens and after 30 seconds away. Your food log and goals are always stored
+        encrypted on this phone, and the app only talks to Anthropic and USDA over HTTPS.
+      </Text>
+    </Section>
   );
 }
 
