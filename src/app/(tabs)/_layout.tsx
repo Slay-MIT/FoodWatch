@@ -15,6 +15,14 @@ export default function TabsLayout() {
         }}
       />
       <Tabs.Screen
+        name="pantry"
+        options={{
+          title: 'Pantry',
+          headerShown: false,
+          tabBarIcon: ({ color, size }) => <Ionicons name="basket-outline" color={color as string} size={size} />,
+        }}
+      />
+      <Tabs.Screen
         name="settings"
         options={{
           title: 'Settings',

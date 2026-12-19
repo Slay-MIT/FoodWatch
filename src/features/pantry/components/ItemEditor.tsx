@@ -1,0 +1,217 @@
+import { useEffect, useMemo, useState } from 'react';
+import {
+  Alert,
+  KeyboardAvoidingView,
+  Modal,
+  Platform,
+  Pressable,
+  ScrollView,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
+import { searchCatalog, type CatalogFood } from '../foodCatalog';
+import { addPantryItem, itemFromCatalog, removePantryItem, updatePantryItem } from '../pantryStore';
+import type { FoodTag, NutritionFacts, PantryItem, Unit } from '../types';
+import { Chips } from './Chips';
+import { usePantryStyles } from './theme';
+
+const UNITS: { value: Unit; label: string }[] = [
+  { value: 'g', label: 'grams' },
+  { value: 'ml', label: 'ml' },
+  { value: 'pcs', label: 'pieces' },
+];
+
+type Expiry = 'none' | '2' | '5' | '7' | '14';
+const EXPIRY: { value: Expiry; label: string }[] = [
+  { value: 'none', label: 'No date' },
+  { value: '2', label: '2 days' },
+  { value: '5', label: '5 days' },
+  { value: '7', label: '1 week' },
+  { value: '14', label: '2 weeks' },
+];
+
+/** GUESS: role for a food typed by hand, so it can still appear in meal ideas. */
+const CUSTOM_ROLES: { value: FoodTag; label: string }[] = [
+  { value: 'protein', label: 'Protein' },
+  { value: 'grain', label: 'Grain / carb' },
+  { value: 'vegetable', label: 'Vegetable' },
+  { value: 'fruit', label: 'Fruit' },
+  { value: 'dairy', label: 'Dairy' },
+  { value: 'fat', label: 'Fat / oil' },
+  { value: 'sauce', label: 'Sauce' },
+];
+
+function addDays(days: number): string {
+  const d = new Date();
+  d.setDate(d.getDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+
+const num = (t: string) => {
+  const n = parseFloat(t.replace(',', '.'));
+  return Number.isFinite(n) ? n : 0;
+};
+
+export function ItemEditor({ visible, item, onClose }: { visible: boolean; item?: PantryItem; onClose: () => void }) {
+  const { colors, s } = usePantryStyles();
+  const [name, setName] = useState('');
+  const [picked, setPicked] = useState<CatalogFood | null>(null);
+  const [quantity, setQuantity] = useState('');
+  const [unit, setUnit] = useState<Unit>('g');
+  const [expiry, setExpiry] = useState<Expiry>('none');
+  const [role, setRole] = useState<FoodTag>('protein');
+  const [manual, setManual] = useState({ calories: '', protein: '', carbs: '', fat: '', fiber: '' });
+
+  useEffect(() => {
+    if (!visible) return;
+    setName(item?.name ?? '');
+    setPicked(null);
+    setQuantity(item ? String(item.quantity) : '');
+    setUnit(item?.unit ?? 'g');
+    setExpiry('none');
+    setManual({ calories: '', protein: '', carbs: '', fat: '', fiber: '' });
+  }, [visible, item]);
+
+  const matches = useMemo(() => (picked || item ? [] : searchCatalog(name, 6)), [name, picked, item]);
+  const isCustom = !item && !picked && name.trim().length > 1;
+
+  const pick = (food: CatalogFood) => {
+    setPicked(food);
+    setName(food.name);
+    setUnit(food.defaultUnit);
+  };
+
+  const save = async () => {
+    const qty = num(quantity);
+    if (!name.trim() || qty <= 0) {
+      Alert.alert('Add a name and an amount');
+      return;
+    }
+    const expiresOn = expiry === 'none' ? undefined : addDays(Number(expiry));
+    if (item) {
+      await updatePantryItem(item.id, { quantity: qty, unit, ...(expiresOn ? { expiresOn } : {}) });
+    } else if (picked) {
+      await addPantryItem({ ...itemFromCatalog(picked, qty, expiresOn), unit });
+    } else {
+      const per100g: NutritionFacts = {
+        calories: num(manual.calories),
+        protein: num(manual.protein),
+        carbs: num(manual.carbs),
+        fat: num(manual.fat),
+        fiber: num(manual.fiber),
+      };
+      await addPantryItem({
+        name: name.trim(),
+        quantity: qty,
+        unit,
+        gramsPerPiece: unit === 'pcs' ? 100 : undefined,
+        per100g,
+        tags: [role],
+        expiresOn,
+      });
+    }
+    onClose();
+  };
+
+  const remove = () => {
+    if (!item) return;
+    Alert.alert(`Remove ${item.name}?`, undefined, [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Remove',
+        style: 'destructive',
+        onPress: async () => {
+          await removePantryItem(item.id);
+          onClose();
+        },
+      },
+    ]);
+  };
+
+  return (
+    <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
+      <KeyboardAvoidingView style={{ flex: 1, backgroundColor: colors.bg }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        <View style={{ flexDirection: 'row', justifyContent: 'space-between', padding: 16 }}>
+          <Pressable onPress={onClose} hitSlop={10}>
+            <Text style={{ fontSize: 16, color: colors.accent }}>Cancel</Text>
+          </Pressable>
+          <Text style={s.title}>{item ? 'Edit item' : 'Add to pantry'}</Text>
+          <Pressable onPress={save} hitSlop={10}>
+            <Text style={{ fontSize: 16, color: colors.accent, fontWeight: '600' }}>Save</Text>
+          </Pressable>
+        </View>
+        <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: 40 }}>
+          <View style={{ paddingHorizontal: 16 }}>
+            <Text style={s.label}>Food</Text>
+            <TextInput
+              style={s.input}
+              value={name}
+              editable={!item}
+              autoFocus={!item}
+              placeholder="e.g. chicken breast, rice, eggs"
+              onChangeText={(t) => {
+                setName(t);
+                setPicked(null);
+              }}
+            />
+            {matches.map((m) => (
+              <Pressable key={m.id} onPress={() => pick(m)} style={{ paddingVertical: 10, borderBottomWidth: 1, borderColor: colors.border }}>
+                <Text style={{ fontSize: 15, color: colors.text }}>{m.name}</Text>
+                <Text style={s.muted}>
+                  {m.per100g.calories} kcal · {m.per100g.protein} g protein per 100 g
+                </Text>
+              </Pressable>
+            ))}
+            {picked && (
+              <Text style={[s.muted, { marginTop: 6 }]}>
+                Per 100 g: {picked.per100g.calories} kcal, {picked.per100g.protein} g protein, {picked.per100g.carbs} g carbs,{' '}
+                {picked.per100g.fat} g fat
+              </Text>
+            )}
+          </View>
+
+          <Text style={[s.label, { marginHorizontal: 16 }]}>Amount</Text>
+          <View style={{ paddingHorizontal: 16 }}>
+            <TextInput style={s.input} value={quantity} onChangeText={setQuantity} keyboardType="decimal-pad" placeholder="500" />
+          </View>
+          <View style={{ marginTop: 10 }}>
+            <Chips options={UNITS} value={unit} onChange={setUnit} />
+          </View>
+
+          <Text style={[s.label, { marginHorizontal: 16 }]}>{item ? 'Reset use-by' : 'Use within'}</Text>
+          <Chips options={EXPIRY} value={expiry} onChange={setExpiry} />
+
+          {isCustom && (
+            <View style={{ paddingHorizontal: 16 }}>
+              <Text style={[s.muted, { marginTop: 16 }]}>
+                Not in the food list. Enter nutrition per 100 g from the label so meal ideas can count it.
+              </Text>
+              <Text style={s.label}>What is it?</Text>
+              <View style={{ marginHorizontal: -16 }}>
+                <Chips options={CUSTOM_ROLES} value={role} onChange={setRole} />
+              </View>
+              {(['calories', 'protein', 'carbs', 'fat', 'fiber'] as const).map((k) => (
+                <View key={k} style={{ flexDirection: 'row', alignItems: 'center', marginTop: 8 }}>
+                  <Text style={{ width: 90, color: colors.text }}>{k === 'calories' ? 'kcal' : `${k} (g)`}</Text>
+                  <TextInput
+                    style={[s.input, { flex: 1 }]}
+                    keyboardType="decimal-pad"
+                    value={manual[k]}
+                    onChangeText={(t) => setManual((m) => ({ ...m, [k]: t }))}
+                  />
+                </View>
+              ))}
+            </View>
+          )}
+
+          {item && (
+            <Pressable onPress={remove} style={{ marginTop: 32, alignItems: 'center' }}>
+              <Text style={{ color: colors.danger, fontSize: 16 }}>Remove from pantry</Text>
+            </Pressable>
+          )}
+        </ScrollView>
+      </KeyboardAvoidingView>
+    </Modal>
+  );
+}
