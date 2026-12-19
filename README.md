@@ -50,12 +50,18 @@ For other features: `getDayTotals(date)`, `logMeal(name, facts, meal?)` in `src/
 - `npm run typecheck`
 - `npx expo start`
 
-## Installing without Expo Go
+## Installing the standalone app (no Expo Go)
 
-Expo Go is fine for daily use while developing. For a standalone app icon on your phone, build with EAS (`npx eas-cli@latest build -p ios`), which needs an Apple Developer account.
+Every merge into `develop` builds an unsigned iPhone app on a free GitHub macOS runner (`.github/workflows/ios-build.yml`, free because the repo is public).
+
+1. Open the repo's **Actions** tab, pick the latest green **iOS build** run, and download the `FoodWatch-ipa-…` artifact (a zip containing `FoodWatch-<sha>.ipa`). Artifacts are kept for 14 days.
+2. Install [Sideloadly](https://sideloadly.io) on your PC, plug in the iPhone, drop the `.ipa` in, and sign in with your Apple ID. A free Apple ID works; no paid developer account is needed.
+3. On the iPhone, turn on **Developer Mode** (Settings > Privacy & Security) and trust your Apple ID under Settings > General > VPN & Device Management.
+
+With a free Apple ID the install expires after 7 days; reinstall the latest build to renew it. You can also start a build by hand from the Actions tab (**Run workflow**) once the workflow is on the default branch.
 
 ## Tests
 
 `npm test` runs the unit tests (`src/**/__tests__`) with Node's test runner.
 
-The app icon and splash screen only show in a real build (EAS or a development build). Expo Go shows its own.
+The app icon and splash screen only show in a real build (the standalone build above). Expo Go shows its own.

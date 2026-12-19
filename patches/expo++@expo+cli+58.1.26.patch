@@ -1,0 +1,21 @@
+diff --git a/node_modules/expo/node_modules/@expo/cli/build/metro-require/require.js b/node_modules/expo/node_modules/@expo/cli/build/metro-require/require.js
+index c5670ca..b49149e 100644
+--- a/node_modules/expo/node_modules/@expo/cli/build/metro-require/require.js
++++ b/node_modules/expo/node_modules/@expo/cli/build/metro-require/require.js
+@@ -737,7 +737,15 @@ if (__DEV__) {
+             if (!isSpecifierSafeToCheck(moduleExports, key)) {
+                 continue;
+             }
+-            const exportValue = moduleExports[key];
++            // FoodWatch patch: in a circular import, an ES module's re-export getter can
++            // run before its source module finishes loading and throw (TDZ or undefined).
++            // Skip that export instead of crashing the app; it is not a component anyway.
++            let exportValue;
++            try {
++                exportValue = moduleExports[key];
++            } catch  {
++                continue;
++            }
+             const typeID = moduleID + ' %exports% ' + key;
+             Refresh.register(exportValue, typeID);
+         }
