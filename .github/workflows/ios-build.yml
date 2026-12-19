@@ -1,0 +1,101 @@
+# Builds an unsigned iPhone app (.ipa) after every merge into develop.
+# Install it with Sideloadly, which signs it with your own (free) Apple ID.
+#
+# Cost: this repo is public, and standard GitHub-hosted runners (macos-26) are
+# free for public repos. Don't switch to a -large/-xlarge runner: those are
+# billed even on public repos. If the repo ever goes private, macOS minutes
+# count 10x against the free monthly quota.
+name: iOS build
+
+on:
+  push:
+    branches: [develop]
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+  # Test changes to this pipeline itself before they merge.
+  pull_request:
+    paths:
+      - '.github/workflows/ios-build.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A newer merge makes an in-flight build pointless.
+concurrency:
+  group: ios-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 60
+    env:
+      CI: 'true'
+      # Expo SDK 58 needs Xcode 26.4 or newer.
+      XCODE_APP: /Applications/Xcode_26.6.app
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+
+      # Also runs patch-package (postinstall).
+      - run: npm ci
+
+      - name: Typecheck and unit tests
+        run: |
+          npm run typecheck
+          npm test
+
+      - name: Select Xcode
+        run: sudo xcode-select -s "$XCODE_APP"
+
+      # ios/ is generated from app.json and the config plugins, not committed.
+      - name: Generate native iOS project
+        run: npx expo prebuild --platform ios --no-install
+
+      - name: Cache CocoaPods
+        uses: actions/cache@v6
+        with:
+          path: |
+            ios/Pods
+            ~/Library/Caches/CocoaPods
+          key: pods-${{ runner.os }}-xcode26.6-${{ hashFiles('package-lock.json', 'app.json') }}
+
+      - name: Install pods
+        working-directory: ios
+        run: pod install
+
+      - name: Build app (Release, unsigned)
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -workspace ios/FoodWatch.xcworkspace \
+            -scheme FoodWatch \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build | xcbeautify
+
+      # An .ipa is just the .app inside a Payload folder, zipped.
+      - name: Package .ipa
+        run: |
+          mkdir -p dist/Payload
+          cp -R build/Build/Products/Release-iphoneos/FoodWatch.app dist/Payload/
+          cd dist
+          zip -qry "FoodWatch-${GITHUB_SHA::7}.ipa" Payload
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: FoodWatch-ipa-${{ github.sha }}
+          path: dist/*.ipa
+          retention-days: 14
+          if-no-files-found: error
