@@ -1,0 +1,109 @@
+# Builds an unsigned iPhone app file (FoodWatch.ipa) on GitHub's free macOS
+# machines, so it can be installed from Windows with Sideloadly.
+# See docs/INSTALL_IPHONE.md for the install steps.
+#
+# Cost: this repo is public, and standard GitHub-hosted runners (macOS too)
+# are free for public repos. If the repo ever goes private, each macOS minute
+# counts 10x against the 2,000 free minutes a month (about 200 macOS minutes,
+# roughly 8 to 10 builds), so switch the trigger to manual only.
+name: iOS build (unsigned .ipa)
+
+on:
+  # Runs after every merge (or direct push) into develop...
+  push:
+    branches: [develop]
+    # ...but not when only docs or tests changed, to save runner time.
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+      - '**/__tests__/**'
+      - '.claude/**'
+  # Lets you start a build by hand from the Actions tab.
+  workflow_dispatch:
+    inputs:
+      runner:
+        description: 'Mac machine to build on'
+        type: choice
+        default: xcode-27
+        options:
+          - xcode-27   # macOS 27 + Xcode 27 (public preview), matches Expo SDK 58
+          - macos-26   # stable fallback, Xcode 26.x
+
+# If you merge twice in a row, the older build is cancelled; only the newest matters.
+concurrency:
+  group: ios-build-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ${{ inputs.runner || 'xcode-27' }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install JavaScript packages
+        run: npm ci --no-audit --no-fund
+
+      - name: Generate the native iOS project (expo prebuild)
+        env:
+          CI: 1
+        run: npx expo prebuild --platform ios --clean
+
+      - name: Show Xcode version
+        run: xcodebuild -version
+
+      - name: Build Release app without signing
+        run: |
+          WORKSPACE=$(ls -d ios/*.xcworkspace | head -1)
+          SCHEME=$(basename "$WORKSPACE" .xcworkspace)
+          echo "Building $SCHEME from $WORKSPACE"
+          set -o pipefail
+          xcodebuild archive \
+            -workspace "$WORKSPACE" \
+            -scheme "$SCHEME" \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -archivePath "$RUNNER_TEMP/FoodWatch.xcarchive" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            | tee "$RUNNER_TEMP/xcodebuild.log" | grep -E "error:|warning: .*deprecated|\*\* (ARCHIVE|BUILD)" || true
+          if ! test -d "$RUNNER_TEMP/FoodWatch.xcarchive/Products/Applications"; then
+            echo "Build failed. Last lines of the Xcode log:"
+            tail -80 "$RUNNER_TEMP/xcodebuild.log"
+            exit 1
+          fi
+
+      - name: Package as .ipa
+        run: |
+          cd "$RUNNER_TEMP"
+          mkdir -p Payload
+          cp -R FoodWatch.xcarchive/Products/Applications/*.app Payload/
+          SHORT_SHA=$(echo "$GITHUB_SHA" | cut -c1-7)
+          zip -qry "FoodWatch-$SHORT_SHA.ipa" Payload
+          echo "IPA_PATH=$RUNNER_TEMP/FoodWatch-$SHORT_SHA.ipa" >> "$GITHUB_ENV"
+          ls -lh "FoodWatch-$SHORT_SHA.ipa"
+
+      - name: Upload .ipa
+        uses: actions/upload-artifact@v4
+        with:
+          name: FoodWatch-ipa-${{ github.run_number }}
+          path: ${{ env.IPA_PATH }}
+          retention-days: 14
+
+      - name: Upload build log if it failed
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: xcodebuild-log-${{ github.run_number }}
+          path: ${{ runner.temp }}/xcodebuild.log
+          retention-days: 7
