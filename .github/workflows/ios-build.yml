@@ -1,5 +1,8 @@
 # Builds an unsigned iPhone app (.ipa) after every merge into develop.
-# Install it with Sideloadly, which signs it with your own (free) Apple ID.
+# Install it with SideStore or Sideloadly, which sign it with your own (free)
+# Apple ID. Builds from develop are also published to a fixed download link:
+# https://github.com/Slay-MIT/FoodWatch/releases/download/develop-latest/FoodWatch.ipa
+# Steps: docs/INSTALL_IPHONE.md
 #
 # Cost: this repo is public, and standard GitHub-hosted runners (macos-26) are
 # free for public repos. Don't switch to a -large/-xlarge runner: those are
@@ -30,6 +33,9 @@ concurrency:
 jobs:
   build:
     runs-on: macos-26
+    permissions:
+      # Needed only to update the "develop-latest" release below.
+      contents: write
     timeout-minutes: 60
     env:
       CI: 'true'
@@ -99,3 +105,22 @@ jobs:
           path: dist/*.ipa
           retention-days: 14
           if-no-files-found: error
+
+      # One fixed link that always has the newest develop build, so the phone
+      # can download it in Safari without a GitHub login or unzipping.
+      # Release files on a public repo are free to store and download.
+      - name: Publish to the develop-latest release
+        if: github.ref == 'refs/heads/develop' && github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp dist/FoodWatch-*.ipa dist/FoodWatch.ipa
+          git tag -f develop-latest
+          git push -f origin refs/tags/develop-latest
+          NOTES="Latest FoodWatch build from develop, commit ${GITHUB_SHA::7}. Unsigned: install with SideStore or Sideloadly (see docs/INSTALL_IPHONE.md)."
+          if gh release view develop-latest >/dev/null 2>&1; then
+            gh release edit develop-latest --prerelease --notes "$NOTES"
+          else
+            gh release create develop-latest --prerelease --title "FoodWatch (latest develop build)" --notes "$NOTES"
+          fi
+          gh release upload develop-latest dist/FoodWatch.ipa --clobber
