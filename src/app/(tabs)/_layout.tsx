@@ -37,7 +37,7 @@ export default function TabsLayout() {
         options={{ title: 'Today', headerShown: false, tabBarIcon: tabIcon('today') }}
       />
       <Tabs.Screen name="pantry" listeners={tapHaptic} options={{ title: 'Pantry', headerShown: false, tabBarIcon: tabIcon('basket') }} />
-      <Tabs.Screen name="settings" listeners={tapHaptic} options={{ title: 'Settings', tabBarIcon: tabIcon('settings') }} />
+      <Tabs.Screen name="settings" listeners={tapHaptic} options={{ title: 'Settings', headerShown: false, tabBarIcon: tabIcon('settings') }} />
     </Tabs>
   );
 }

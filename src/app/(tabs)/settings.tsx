@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Alert, KeyboardAvoidingView, Linking, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { useTheme } from '../../components/theme';
+import { ScreenHeader } from '../../ui';
 import { ScannerSettings } from '../../features/scanner';
 import { setAppLockEnabled, useAppLock } from '../../lib/security/appLock';
 import { saveAnthropicKey, saveGoals, saveUsdaKey, useSettings } from '../../lib/settings';
@@ -52,7 +54,9 @@ export default function SettingsScreen() {
   };
 
   return (
-    <KeyboardAvoidingView behavior="padding" style={{ flex: 1, backgroundColor: t.bg }}>
+    <SafeAreaView style={{ flex: 1, backgroundColor: t.bg }} edges={['top']}>
+      <ScreenHeader title="Settings" />
+      <KeyboardAvoidingView behavior="padding" style={{ flex: 1 }}>
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         <SecuritySection />
 
@@ -91,7 +95,8 @@ export default function SettingsScreen() {
           <PrimaryButton label="Save goals" onPress={saveGoalValues} />
         </Section>
       </ScrollView>
-    </KeyboardAvoidingView>
+      </KeyboardAvoidingView>
+    </SafeAreaView>
   );
 }
 

@@ -10,7 +10,7 @@ import { kcal } from '../../lib/format';
 import { dayNutrients, entryNutrients, useDaysEntries } from '../../lib/logStore';
 import { useSettings } from '../../lib/settings';
 import { MEAL_LABELS, type LogEntry } from '../../types/log';
-import { Card, EmptyState, SectionHeader, font, radius, space, useTheme, type Theme } from '../../ui';
+import { Card, EmptyState, ScreenHeader, SectionHeader, font, radius, space, useTheme, type Theme } from '../../ui';
 import { currentStreak, dayStatus, daysInMonth, monthGrid, monthOf, shiftMonth, type DayStatus } from './goalStatus';
 
 // GUESS: weeks start on Sunday, like the iOS Calendar app in the US.
@@ -89,25 +89,12 @@ export default function CalendarScreen() {
     setSelected(next === thisMonth ? today : days[days.length - 1]);
   };
 
-  // Own header inside the safe area (like Today) instead of the native stack
-  // header, so the calendar can never slide underneath a translucent bar.
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: t.bg }} edges={['top']}>
-      <View style={styles.header}>
-        <Pressable
-          onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))}
-          hitSlop={12}
-          accessibilityRole="button"
-          accessibilityLabel="Back to Today"
-          style={styles.headerSide}
-        >
-          <Ionicons name="chevron-back" size={24} color={t.accent} />
-        </Pressable>
-        <Text style={[styles.headerTitle, { color: t.text }]} accessibilityRole="header">
-          Calendar
-        </Text>
-        <View style={styles.headerSide} />
-      </View>
+      <ScreenHeader
+        title="Calendar"
+        left={{ icon: 'chevron-back', accessibilityLabel: 'Back to Today', onPress: () => (router.canGoBack() ? router.back() : router.replace('/')) }}
+      />
       <ScrollView style={{ flex: 1 }} contentContainerStyle={styles.content}>
         <Card style={{ gap: space.md }}>
           <View style={styles.monthRow}>
@@ -239,9 +226,6 @@ function Stat({ label, value, hint }: { label: string; value: string; hint: stri
 }
 
 const styles = StyleSheet.create({
-  header: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: space.lg, paddingVertical: 10 },
-  headerSide: { width: 32 },
-  headerTitle: { flex: 1, textAlign: 'center', fontSize: 22, fontWeight: '700' },
   content: { padding: space.lg, gap: space.md, paddingBottom: space.xxl },
   monthRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: space.xs },
   week: { flexDirection: 'row' },

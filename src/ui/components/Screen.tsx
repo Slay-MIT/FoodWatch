@@ -13,14 +13,17 @@ type Props = {
   refreshing?: boolean;
   onRefresh?: () => void;
   contentStyle?: ViewStyle;
+  /** Fixed header above the content, usually a ScreenHeader. Doesn't scroll. */
+  header?: ReactNode;
 };
 
 /** Standard screen wrapper: background, safe area, optional pull-to-refresh. */
-export function Screen({ children, scroll = true, edges = ['top'], padded = true, refreshing, onRefresh, contentStyle }: Props) {
+export function Screen({ children, scroll = true, edges = ['top'], padded = true, refreshing, onRefresh, contentStyle, header }: Props) {
   const t = useTheme();
   const pad: ViewStyle = padded ? { paddingHorizontal: space.lg } : {};
   return (
     <SafeAreaView edges={edges} style={{ flex: 1, backgroundColor: t.bg }}>
+      {header}
       {scroll ? (
         <ScrollView
           keyboardShouldPersistTaps="handled"

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { View } from 'react-native';
-import { Screen, Segmented, space } from '../../ui';
+import { Screen, ScreenHeader, Segmented, space } from '../../ui';
 import { MealIdeas } from './components/MealIdeas';
 import { PantryList } from './components/PantryList';
 
@@ -14,8 +14,8 @@ const TABS: { value: Tab; label: string }[] = [
 export default function PantryScreen() {
   const [tab, setTab] = useState<Tab>('ideas');
   return (
-    <Screen scroll={false} padded={false}>
-      <View style={{ marginHorizontal: space.lg, marginTop: space.lg }}>
+    <Screen scroll={false} padded={false} header={<ScreenHeader title="Pantry" />}>
+      <View style={{ marginHorizontal: space.lg, marginTop: space.xs }}>
         <Segmented options={TABS} value={tab} onChange={setTab} />
       </View>
       {tab === 'ideas' ? <MealIdeas /> : <PantryList />}

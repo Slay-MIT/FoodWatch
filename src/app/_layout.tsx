@@ -36,16 +36,18 @@ export default function RootLayout() {
     <ThemeProvider value={navTheme(dark)}>
       <StatusBar style="auto" />
       <LockGate>
-        <Stack screenOptions={{ headerTintColor: dark ? palettes.dark.accent : palettes.light.accent }}>
+        {/* No native stack headers: every screen draws its own ScreenHeader (src/ui) so
+            nothing can slide under the see-through iOS 26 header. */}
+        <Stack screenOptions={{ headerShown: false }}>
           <Stack.Protected guard={onboarded}>
-            <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-            <Stack.Screen name="add" options={{ presentation: 'modal', title: 'Log a meal' }} />
-            <Stack.Screen name="log-food" options={{ presentation: 'modal', title: 'Add food' }} />
-            <Stack.Screen name="entry" options={{ title: 'Meal' }} />
-            <Stack.Screen name="calendar" options={{ title: 'Calendar', headerShown: false }} />
+            <Stack.Screen name="(tabs)" />
+            <Stack.Screen name="add" options={{ presentation: 'modal' }} />
+            <Stack.Screen name="log-food" options={{ presentation: 'modal' }} />
+            <Stack.Screen name="entry" />
+            <Stack.Screen name="calendar" />
           </Stack.Protected>
           <Stack.Protected guard={!onboarded}>
-            <Stack.Screen name="onboarding" options={{ headerShown: false, animation: 'fade', gestureEnabled: false }} />
+            <Stack.Screen name="onboarding" options={{ animation: 'fade', gestureEnabled: false }} />
           </Stack.Protected>
         </Stack>
       </LockGate>

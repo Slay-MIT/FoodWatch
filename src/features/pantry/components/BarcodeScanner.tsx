@@ -1,3 +1,4 @@
+import { ScreenHeader } from '../../../ui';
 import { CameraView, useCameraPermissions, type BarcodeScanningResult } from 'expo-camera';
 import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Modal, Pressable, Text, View } from 'react-native';
@@ -99,13 +100,7 @@ export function BarcodeScanner({
   return (
     <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
       <View style={{ flex: 1, backgroundColor: colors.bg }}>
-        <View style={{ flexDirection: 'row', justifyContent: 'space-between', padding: 16 }}>
-          <Pressable onPress={onClose} hitSlop={10}>
-            <Text style={{ fontSize: 16, color: colors.accent }}>Cancel</Text>
-          </Pressable>
-          <Text style={s.title}>Scan barcode</Text>
-          <View style={{ width: 50 }} />
-        </View>
+        <ScreenHeader title="Scan barcode" left={{ label: 'Cancel', onPress: onClose }} />
         <View style={{ flex: 1, justifyContent: 'center' }}>{body}</View>
       </View>
     </Modal>
