@@ -1,32 +1,25 @@
 import { useMemo } from 'react';
 import { StyleSheet } from 'react-native';
-import { useTheme, type Theme } from '../../../components/theme';
+import { font, radius, space, useTheme, type Theme } from '../../../ui/theme';
 
-function palette(t: Theme, dark: boolean) {
-  return {
-    ...t,
-    warn: t.carbs,
-    accentSoft: dark ? '#123D24' : '#DCFCE7',
-  };
-}
-
-function makeStyles(c: ReturnType<typeof palette>) {
+/** Pantry styles built on the app's design tokens (src/ui), so light and dark mode match. */
+function makeStyles(c: Theme) {
   return StyleSheet.create({
     card: {
       backgroundColor: c.card,
-      borderRadius: 14,
-      padding: 14,
-      marginHorizontal: 16,
+      borderRadius: radius.lg,
+      padding: space.md + 2,
+      marginHorizontal: space.lg,
       marginBottom: 10,
       borderWidth: StyleSheet.hairlineWidth,
       borderColor: c.border,
     },
-    title: { fontSize: 16, fontWeight: '600', color: c.text },
-    muted: { fontSize: 13, color: c.muted },
+    title: { ...font.headline, color: c.text },
+    muted: { ...font.footnote, color: c.muted },
     chip: {
       paddingHorizontal: 12,
       paddingVertical: 6,
-      borderRadius: 999,
+      borderRadius: radius.pill,
       backgroundColor: c.card,
       borderWidth: 1,
       borderColor: c.border,
@@ -35,7 +28,7 @@ function makeStyles(c: ReturnType<typeof palette>) {
     chipOn: { backgroundColor: c.accent, borderColor: c.accent },
     chipText: { fontSize: 14, color: c.text },
     chipTextOn: { color: c.accentText, fontWeight: '600' },
-    button: { backgroundColor: c.accent, borderRadius: 12, paddingVertical: 12, alignItems: 'center' },
+    button: { backgroundColor: c.accent, borderRadius: radius.md, paddingVertical: 12, alignItems: 'center' },
     buttonText: { color: c.accentText, fontWeight: '600', fontSize: 16 },
     input: {
       backgroundColor: c.card,
@@ -53,9 +46,6 @@ function makeStyles(c: ReturnType<typeof palette>) {
 
 /** App theme (light and dark) plus the pantry's shared styles. */
 export function usePantryStyles() {
-  const t = useTheme();
-  return useMemo(() => {
-    const colors = palette(t, t.bg === '#000000');
-    return { colors, s: makeStyles(colors) };
-  }, [t]);
+  const colors = useTheme();
+  return useMemo(() => ({ colors, s: makeStyles(colors) }), [colors]);
 }
