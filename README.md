@@ -52,13 +52,10 @@ For other features: `getDayTotals(date)`, `logMeal(name, facts, meal?)` in `src/
 
 ## Installing the standalone app (no Expo Go)
 
-Every merge into `develop` builds an unsigned iPhone app on a free GitHub macOS runner (`.github/workflows/ios-build.yml`, free because the repo is public).
+Every merge into `develop` builds an unsigned iPhone app on a free GitHub macOS runner (`.github/workflows/ios-build.yml`, free because the repo is public). The newest build is always at
+https://github.com/Slay-MIT/FoodWatch/releases/download/develop-latest/FoodWatch.ipa
 
-1. Open the repo's **Actions** tab, pick the latest green **iOS build** run, and download the `FoodWatch-ipa-…` artifact (a zip containing `FoodWatch-<sha>.ipa`). Artifacts are kept for 14 days.
-2. Install [Sideloadly](https://sideloadly.io) on your PC, plug in the iPhone, drop the `.ipa` in, and sign in with your Apple ID. A free Apple ID works; no paid developer account is needed.
-3. On the iPhone, turn on **Developer Mode** (Settings > Privacy & Security) and trust your Apple ID under Settings > General > VPN & Device Management.
-
-With a free Apple ID the install expires after 7 days; reinstall the latest build to renew it. You can also start a build by hand from the Actions tab (**Run workflow**) once the workflow is on the default branch.
+Install it with a free Apple ID using SideStore (on the phone, no cable after a one-time setup) or Sideloadly (from the PC). With a free Apple ID the install expires after 7 days; SideStore can refresh it on the phone. Step-by-step: [docs/INSTALL_IPHONE.md](docs/INSTALL_IPHONE.md).
 
 ## Tests
 
