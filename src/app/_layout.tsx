@@ -3,6 +3,7 @@ import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
 import { useColorScheme } from 'react-native';
+import { LockGate } from '../components/LockGate';
 import { loadSettings, useSettings } from '../lib/settings';
 import { palettes } from '../ui/theme';
 
@@ -34,16 +35,18 @@ export default function RootLayout() {
   return (
     <ThemeProvider value={navTheme(dark)}>
       <StatusBar style="auto" />
-      <Stack screenOptions={{ headerTintColor: dark ? palettes.dark.accent : palettes.light.accent }}>
-        <Stack.Protected guard={onboarded}>
-          <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-          <Stack.Screen name="add" options={{ presentation: 'modal', title: 'Log a meal' }} />
-          <Stack.Screen name="entry" options={{ title: 'Meal' }} />
-        </Stack.Protected>
-        <Stack.Protected guard={!onboarded}>
-          <Stack.Screen name="onboarding" options={{ headerShown: false, animation: 'fade', gestureEnabled: false }} />
-        </Stack.Protected>
-      </Stack>
+      <LockGate>
+        <Stack screenOptions={{ headerTintColor: dark ? palettes.dark.accent : palettes.light.accent }}>
+          <Stack.Protected guard={onboarded}>
+            <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+            <Stack.Screen name="add" options={{ presentation: 'modal', title: 'Log a meal' }} />
+            <Stack.Screen name="entry" options={{ title: 'Meal' }} />
+          </Stack.Protected>
+          <Stack.Protected guard={!onboarded}>
+            <Stack.Screen name="onboarding" options={{ headerShown: false, animation: 'fade', gestureEnabled: false }} />
+          </Stack.Protected>
+        </Stack>
+      </LockGate>
     </ThemeProvider>
   );
 }
