@@ -1,10 +1,11 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { Image } from 'expo-image';
 import { router } from 'expo-router';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { DaySummary } from '../../components/DaySummary';
+import { DownloadNotice, loadScannerState, useScanner } from '../../features/scanner';
 import { useTheme } from '../../components/theme';
 import { dayKey, dayLabel, shiftDay } from '../../lib/dates';
 import { grams, kcal } from '../../lib/format';
@@ -20,6 +21,21 @@ export default function TodayScreen() {
   const { goals, loaded, anthropicKey } = useSettings();
   const totals = dayNutrients(entries ?? []);
   const isToday = date === dayKey();
+
+  const scanner = useScanner();
+  const [notice, setNotice] = useState(false);
+
+  // One-time heads-up about the food scanner download. Read its state after the
+  // first screen is up, and wait a moment so the notice doesn't cover the app
+  // the instant it opens. Shown once; after that it lives in Settings.
+  useEffect(() => {
+    void loadScannerState();
+  }, []);
+  useEffect(() => {
+    if (!scanner.loaded || scanner.noticeAnswered || scanner.phase !== 'not-downloaded') return;
+    const timer = setTimeout(() => setNotice(true), 1200);
+    return () => clearTimeout(timer);
+  }, [scanner.loaded, scanner.noticeAnswered, scanner.phase]);
 
   const openAdd = (source: 'camera' | 'library') => router.push({ pathname: '/add', params: { source, date } });
 
@@ -95,6 +111,7 @@ export default function TodayScreen() {
           <Text style={{ color: t.accentText, fontWeight: '700', fontSize: 16 }}>Snap meal</Text>
         </Pressable>
       </View>
+      <DownloadNotice visible={notice} onClose={() => setNotice(false)} />
     </SafeAreaView>
   );
 }

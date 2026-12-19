@@ -7,7 +7,7 @@
  *   by a crafted value.
  * - No cookies or cached credentials are sent, and every request has a timeout.
  */
-export const ALLOWED_HOSTS = new Set(['api.anthropic.com', 'api.nal.usda.gov', 'world.openfoodfacts.org']);
+export const ALLOWED_HOSTS = new Set(['api.anthropic.com', 'api.nal.usda.gov', 'world.openfoodfacts.org', 'huggingface.co']);
 
 export class BlockedRequestError extends Error {}
 
@@ -22,6 +22,16 @@ function check(url: string): URL {
   if (!ALLOWED_HOSTS.has(u.hostname)) throw new BlockedRequestError(`Blocked request to unknown host ${u.hostname}`);
   if (u.username || u.password) throw new BlockedRequestError('Credentials in URLs are not allowed');
   return u;
+}
+
+/**
+ * The same checks for requests that don't go through fetch, such as the food
+ * scanner's native file downloads. Throws BlockedRequestError if not allowed.
+ * (Hugging Face then redirects to its own file CDN; the native downloader
+ * follows that redirect over HTTPS.)
+ */
+export function assertAllowedUrl(url: string): void {
+  check(url);
 }
 
 export async function secureFetch(input: RequestInfo | URL, init: RequestInit & { timeoutMs?: number } = {}): Promise<Response> {

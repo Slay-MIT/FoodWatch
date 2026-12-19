@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Alert, KeyboardAvoidingView, Linking, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 import { useTheme } from '../../components/theme';
+import { ScannerSettings } from '../../features/scanner';
 import { setAppLockEnabled, useAppLock } from '../../lib/security/appLock';
 import { saveAnthropicKey, saveGoals, saveUsdaKey, useSettings } from '../../lib/settings';
 import { DEFAULT_GOALS, type Goals } from '../../types/log';
@@ -55,6 +56,10 @@ export default function SettingsScreen() {
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         <SecuritySection />
 
+        <Section title="Food scanner">
+          <ScannerSettings />
+        </Section>
+
         <Section title="AI food recognition">
           <Text style={{ color: t.muted }}>
             FoodWatch sends each meal photo to Claude to recognize the food. Paste an API key from the Anthropic Console. It stays on this
@@ -105,7 +110,7 @@ function SecuritySection() {
       </View>
       <Text style={{ color: t.muted }}>
         Asks for Face ID (or your passcode) when FoodWatch opens and after 30 seconds away. Your food log and goals are always stored
-        encrypted on this phone, and the app only talks to Anthropic, USDA and Open Food Facts over HTTPS.
+        encrypted on this phone, and the app only talks to Anthropic, USDA, Open Food Facts and Hugging Face (for the food scanner download) over HTTPS.
       </Text>
     </Section>
   );
