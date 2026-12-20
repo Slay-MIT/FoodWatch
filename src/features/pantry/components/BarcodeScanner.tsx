@@ -5,7 +5,11 @@ import { ActivityIndicator, Modal, Pressable, Text, View } from 'react-native';
 import { lookupBarcode, type BarcodeFood } from '../openFoodFacts';
 import { usePantryStyles } from './theme';
 
-type State = { kind: 'scanning' } | { kind: 'looking'; code: string } | { kind: 'notFound'; code: string };
+type State =
+  | { kind: 'scanning' }
+  | { kind: 'looking'; code: string }
+  | { kind: 'notFound'; code: string }
+  | { kind: 'failed'; message: string };
 
 export function BarcodeScanner({
   visible,
@@ -42,7 +46,14 @@ export function BarcodeScanner({
     if (busy.current) return;
     busy.current = true;
     setState({ kind: 'looking', code: data });
-    const food = await lookup(data);
+    let food: BarcodeFood | null;
+    try {
+      food = await lookup(data);
+    } catch (e) {
+      // Offline or the lookup broke: say so, instead of "no data" or an endless spinner.
+      setState({ kind: 'failed', message: e instanceof Error && e.message ? e.message : 'The lookup failed. Scan again.' });
+      return;
+    }
     if (food) {
       onFound(food);
     } else {
@@ -79,6 +90,15 @@ export function BarcodeScanner({
         <View style={{ position: 'absolute', left: 0, right: 0, bottom: 0, padding: 20, backgroundColor: colors.card }}>
           {state.kind === 'scanning' && <Text style={[s.muted, { textAlign: 'center' }]}>Point the camera at the barcode on the package</Text>}
           {state.kind === 'looking' && <ActivityIndicator color={colors.muted} />}
+          {state.kind === 'failed' && (
+            <View>
+              <Text style={[s.title, { textAlign: 'center' }]}>Lookup failed</Text>
+              <Text style={[s.muted, { textAlign: 'center', marginTop: 4 }]}>{state.message}</Text>
+              <Pressable accessibilityRole="button" onPress={rescan} style={[s.button, { marginTop: 12 }]}>
+                <Text style={s.buttonText}>Scan again</Text>
+              </Pressable>
+            </View>
+          )}
           {state.kind === 'notFound' && (
             <View>
               <Text style={[s.title, { textAlign: 'center' }]}>No nutrition data for {state.code}</Text>

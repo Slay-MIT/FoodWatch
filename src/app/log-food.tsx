@@ -57,7 +57,7 @@ export default function LogFoodScreen() {
 
   const onScanned = async (food: BarcodeFood) => {
     setScanning(false);
-    const mine = await findMyFoodByBarcode(food.barcode);
+    const mine = await findMyFoodByBarcode(food.barcode).catch(() => undefined);
     if (mine) {
       add(itemFromFood(mine, { kind: 'manual', from: 'barcode' }), mine);
       return;

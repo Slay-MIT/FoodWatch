@@ -72,18 +72,32 @@ export function parseOffProduct(code: string, body: OffResponse): BarcodeFood | 
   };
 }
 
+/** Open Food Facts couldn't be reached (offline, timeout, server error): not the same as "no such product". */
+export class LookupUnavailableError extends Error {
+  constructor() {
+    super("Couldn't reach Open Food Facts. Check your internet connection and scan again.");
+  }
+}
+
+/**
+ * The product for a barcode, or null when Open Food Facts doesn't have it (or lacks its
+ * nutrition). Throws LookupUnavailableError when the lookup itself failed.
+ */
 export async function lookupBarcode(code: string): Promise<BarcodeFood | null> {
   // Barcodes are digits only (EAN/UPC); refuse anything else before it reaches a URL.
   if (!/^\d{6,14}$/.test(code)) return null;
+  let body: OffResponse;
   try {
     const res = await secureFetch(`${BASE}${encodeURIComponent(code)}.json?fields=${FIELDS}`, {
       timeoutMs: 10_000,
       // Open Food Facts asks apps to identify themselves.
       headers: { 'User-Agent': 'FoodWatch/1.0 (iOS app)' },
     });
-    if (!res.ok) return null;
-    return parseOffProduct(code, (await res.json()) as OffResponse);
-  } catch {
-    return null;
+    if (res.status === 404) return null; // unknown product
+    if (!res.ok) throw new LookupUnavailableError();
+    body = (await res.json()) as OffResponse;
+  } catch (e) {
+    throw e instanceof LookupUnavailableError ? e : new LookupUnavailableError();
   }
+  return parseOffProduct(code, body);
 }
