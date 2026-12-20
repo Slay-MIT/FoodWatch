@@ -3,8 +3,9 @@
  * If the base app's function names or shapes change, update them here.
  */
 import { mealForTime } from '../../lib/dates';
-import { getDayTotals, logMeal } from '../../lib/logStore';
-import { getSettings, loadSettings } from '../../lib/settings';
+import { useMemo } from 'react';
+import { dayNutrients, getDayTotals, logMeal, useDayEntries } from '../../lib/logStore';
+import { getSettings, loadSettings, useSettings } from '../../lib/settings';
 import { searchUsdaList } from '../../lib/usda';
 import type { NutritionFacts } from '../../types/nutrition';
 import { remainingFrom } from './suggest';
@@ -23,6 +24,16 @@ export async function getRemainingToday(): Promise<NutritionFacts | null> {
   if (!goals || !goals.calories) return null;
   const eaten = await getDayTotals(todayISO());
   return remainingFrom(goals, eaten);
+}
+
+/**
+ * Live version of getRemainingToday for screens: updates the moment a meal is logged
+ * or edited anywhere, without re-reading storage.
+ */
+export function useRemainingToday(): NutritionFacts | null {
+  const entries = useDayEntries(todayISO());
+  const { goals } = useSettings();
+  return useMemo(() => (entries && goals.calories ? remainingFrom(goals, dayNutrients(entries)) : null), [entries, goals]);
 }
 
 export async function logSuggestedMeal(name: string, facts: NutritionFacts, meal: MealType): Promise<void> {

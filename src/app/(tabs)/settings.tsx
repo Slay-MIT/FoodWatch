@@ -6,7 +6,7 @@ import { useTheme } from '../../components/theme';
 import { Button, Card, ScreenHeader, SectionHeader } from '../../ui';
 import { ScannerSettings } from '../../features/scanner';
 import { setAppLockEnabled, useAppLock } from '../../lib/security/appLock';
-import { saveAnthropicKey, saveGoals, saveUsdaKey, useSettings } from '../../lib/settings';
+import { resetOnboarding, saveAnthropicKey, saveGoals, saveUsdaKey, useSettings } from '../../lib/settings';
 import { DEFAULT_GOALS, type Goals } from '../../types/log';
 
 const GOAL_FIELDS: { key: keyof Goals; label: string; unit: string }[] = [
@@ -62,6 +62,14 @@ export default function SettingsScreen() {
     flashGoals();
   };
 
+  // Re-runs the first-launch setup (body stats, activity, goal) to suggest new goals.
+  // Your food log, pantry and keys are kept.
+  const redoSetup = () =>
+    Alert.alert('Redo setup?', 'You will go through the first-launch questions again to get new suggested goals. Your food log and pantry are kept.', [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Redo setup', onPress: () => void resetOnboarding() },
+    ]);
+
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: t.bg }} edges={['top']}>
       <ScreenHeader title="Settings" />
@@ -103,6 +111,7 @@ export default function SettingsScreen() {
             </View>
           ))}
           <Button title={goalsSaved ? 'Saved' : 'Save goals'} icon={goalsSaved ? 'checkmark' : undefined} onPress={saveGoalValues} style={styles.save} />
+          <Button title="Work out my goals again" icon="refresh-outline" variant="secondary" onPress={redoSetup} />
         </Section>
       </ScrollView>
       </KeyboardAvoidingView>
