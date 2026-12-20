@@ -1,69 +1,127 @@
 # FoodWatch
 
-Snap a photo of a meal on your iPhone and FoodWatch estimates the foods, portions, calories and nutrients, then adds them to your daily log.
+Snap a photo of a meal on your iPhone. FoodWatch names the dish on the phone, suggests a
+standard serving, looks up the nutrition and adds it to your day. It also keeps track of the
+food you have at home and suggests meals you can make from it, with the numbers attached.
 
-Built with Expo (React Native, TypeScript), so it runs on an iPhone from a Windows PC through the Expo Go app.
+Everything runs on the phone: no account, no paid API, and meal photos never leave the device.
 
-## Run it on your iPhone
+## Features
 
-1. Install **Expo Go** from the App Store on your iPhone.
-2. On your PC, install Node.js 20 or newer, then in this folder run:
-   ```
-   npm install
-   npx expo start
-   ```
-3. Scan the QR code shown in the terminal with the iPhone camera. The app opens in Expo Go. Your phone and PC need to be on the same Wi-Fi; if that doesn't work, run `npx expo start --tunnel`.
-4. On first launch a short setup asks about you (age, height, weight, activity, goal) and suggests daily calorie and macro goals. You can skip it and edit goals later in Settings.
-5. Photo recognition runs on the phone with models built into the installed app (see docs/INSTALL_IPHONE.md). Expo Go doesn't include them, so in Expo Go log meals by hand.
+- **On-device meal scanner.** A dish classifier (v4, 128 dishes: Food-101 plus 27 Indian dishes)
+  runs through Core ML and shows its top three guesses as tappable chips. On a fresh photo test
+  the right dish was in the top three 81% of the time for Indian food and 91% for Western food.
+- **Serving picker.** When the classifier is sure (top guess at least 50%), the meal is logged as
+  that dish at a standard serving. You can switch between Small, Medium and Large
+  (0.6x / 1x / 1.5x) or type the grams.
+- **Plates with several foods.** When the classifier is unsure, or you tap "Multiple foods on
+  this plate", a small on-device vision-language model lists each food with its weight in grams.
+- **Manual logging.** Search your saved foods, your pantry, a built-in list of common foods and
+  USDA FoodData Central; scan a barcode (Open Food Facts); or enter a custom food, optionally
+  from a photo of its nutrition label (read on the phone with Apple Vision).
+- **Daily log.** Calories against your goal plus protein, carbs, fat, fiber, sugar and sodium,
+  grouped by meal. Edit, delete or "log again" any meal.
+- **Pantry and meal ideas.** Add what you have at home (search, barcode or label photo, with an
+  optional use-by date). Meal ideas are built from it, sized to what's left of today's goal and a
+  per-meal limit, using food close to its use-by date first. "Cooked it" logs the meal and takes
+  the ingredients out of the pantry.
+- **Calendar.** A month view where each day shows whether you met, nearly met or missed your
+  goals, plus streak and monthly stats.
+- **Trends.** Weekly and monthly bar charts for calories, protein, carbs and fat against your
+  goal, averages compared with the previous period, and your macro split.
+- **Guided setup.** First launch asks about you (metric or imperial) and works out calorie and
+  macro goals with the Mifflin-St Jeor equation. You can redo it later from Settings.
+- **Private by default.** Optional Face ID lock; the food log, goals, profile and pantry are
+  encrypted at rest (AES-256-GCM, key in the iOS keychain). See [SECURITY.md](SECURITY.md).
+- **Graphite look.** A monochrome light and dark theme with a single apricot highlight for
+  calories and goals met.
+
+## Install on your iPhone
+
+FoodWatch is installed as a real standalone app, not run inside Expo Go. No Mac and no paid Apple
+Developer account are needed.
+
+1. Every merge into `develop` builds an unsigned app on a free GitHub macOS runner
+   ([ios-build.yml](.github/workflows/ios-build.yml)). The newest build is always at
+   https://github.com/Slay-MIT/FoodWatch/releases/download/develop-latest/FoodWatch.ipa
+2. On a Windows PC, install iTunes and iCloud (the apple.com versions) and
+   [Sideloadly](https://sideloadly.io).
+3. Plug in and unlock the iPhone, drag `FoodWatch.ipa` into Sideloadly, sign in with your free
+   Apple ID and click **Start**.
+4. On the iPhone, turn on **Settings > Privacy & Security > Developer Mode** and trust your Apple
+   ID under **Settings > General > VPN & Device Management**.
+
+A free Apple ID signs apps for 7 days, so run Sideloadly again once a week; your data is kept.
+SideStore can do the weekly refresh on the phone instead. Full guide, including SideStore and
+troubleshooting: [docs/INSTALL_IPHONE.md](docs/INSTALL_IPHONE.md).
 
 ## How it works
 
-- **Recognition, on the phone**: free, offline, and the photo never leaves the iPhone. The models ship inside the app (GitHub release `models-v1`, bundled by CI via `plugins/withBundledModels.js`):
-  - a fine-tuned SmolVLM-256M (llama.cpp via `llama.rn`, 4-bit, about 230 MB) lists each food with its weight in grams;
-  - a dish classifier (EfficientNetV2-S, 128 dishes: Food-101 + 27 Indian dishes; weights in the GitHub pre-release `models-v2`) gives the top-3 dish names as tappable chips. CI converts it to Core ML (`scripts/coreml/convert_dish_classifier.py`, checked against PyTorch) and the app runs it with Apple Vision (`modules/dish-classifier`).
-  - When the classifier is sure (top guess at least 50%), the meal is that dish at a **standard serving**, with a Small / Medium / Large picker (0.6x / 1x / 1.5x) and editable grams. When it isn't sure, or you tap "Multiple foods on this plate", the VLM lists each food with its grams.
-  See `src/lib/ml/runner.ts` and `src/lib/ml/foodModels.ts`; training code and results are in `ml/` on the `ml-training-scripts` branch.
-- **Standard servings** (`src/lib/ml/dishServings.json`, built by `scripts/servings/build_servings.py`): Indian dishes use the [Katori Indian Food Dataset](https://getkatori.com/data) (CC BY 4.0, credit getkatori.com): serving grams and calories, protein, carbs and fat per 100 g. Other dishes use a curated table of typical single servings, with nutrition from USDA.
-- **Nutrition values**: each food is looked up in USDA FoodData Central (Foundation and SR Legacy data, per 100 g), falling back to the built-in food catalog. Each food shows its source. See `src/lib/usda.ts`. Works with the public `DEMO_KEY`; add a free key in Settings to raise the rate limit.
-- **Review before saving**: adjust grams, rename, remove or add foods, pick a suggested dish name, then pick the meal and save.
-- **Daily log**: calories against your goal, protein, carbs, fat, fiber, sugar and sodium, grouped by meal. Browse past days with the arrows. Tap a meal to edit or delete it.
-- **Storage**: on the phone only. Entries in AsyncStorage (one key per day), photos copied into the app's documents folder.
-
-## Project layout
-
 ```
-src/app/            routes (Expo Router)
-  _layout.tsx       root stack; holds the splash until settings load, shows onboarding on first launch
-  onboarding.tsx    first-launch setup (src/features/onboarding/)
-  (tabs)/index.tsx  Today: daily totals and meals
-  (tabs)/settings.tsx  USDA key and daily goals
-  add.tsx           take or choose a photo, review, save
-  entry.tsx         view, edit or delete a logged meal
-src/lib/            ml/ (on-device models), usda, recognize (pipeline), logStore, settings
-src/ui/             design system: theme.ts (light + dark colors, spacing, type) and components
-                    (Screen, Card, Button, EmptyState, LoadingState/Skeleton, ProgressRing, MacroBar,
-                    SectionHeader, OptionList, Segmented, NumberField). Import from '../ui'.
-src/features/onboarding/  setup flow and goals.ts (Mifflin-St Jeor goal calculator, unit-tested)
-src/components/     screen-specific UI pieces (theme.ts re-exports src/ui/theme)
-src/types/          NutritionFacts / Nutrients, log types
+photo ─► dish classifier (Core ML) ──sure──► dish + standard serving ─┐
+             │                                                         ├─► USDA / built-in
+             └─unsure or "multiple foods"─► SmolVLM: foods + grams ────┘    nutrition ─► review ─► log
 ```
 
-For other features: `getDayTotals(date)`, `logMeal(name, facts, meal?)` in `src/lib/logStore.ts`; `getSettings().goals` in `src/lib/settings.ts`.
+- **Dish classifier.** EfficientNetV2-S trained on Food-101 plus 27 Indian dishes. The weights
+  live in the `models-v2` GitHub release. CI converts them to Core ML on the macOS runner
+  ([convert_dish_classifier.py](scripts/coreml/convert_dish_classifier.py)), checks the result
+  against PyTorch on sample images, and bundles it. The app runs it with Apple Vision through a
+  small local Expo module ([modules/dish-classifier](modules/dish-classifier)).
+- **Food list model.** A fine-tuned SmolVLM-256M (4-bit GGUF, about 230 MB, `models-v1` release)
+  runs through [llama.rn](https://github.com/mybigday/llama.rn) and returns each food with its
+  grams. See [runner.ts](src/lib/ml/runner.ts) and [foodModels.ts](src/lib/ml/foodModels.ts).
+- **Standard servings** ([dishServings.json](src/lib/ml/dishServings.json), built by
+  [build_servings.py](scripts/servings/build_servings.py)). Indian dishes use the Katori Indian
+  Food Dataset for serving grams and nutrition per 100 g; other dishes use a curated table of
+  typical single servings with USDA nutrition.
+- **Nutrition.** Each food is looked up in USDA FoodData Central (Foundation and SR Legacy, per
+  100 g), falling back to the built-in catalog, and each food shows where its numbers came from
+  ([usda.ts](src/lib/usda.ts)). It works with the public `DEMO_KEY`; a free key in Settings raises
+  the rate limit.
+- **Label photos.** Apple Vision text recognition ([modules/text-recognizer](modules/text-recognizer)),
+  with table rows rebuilt from the text boxes before the label is parsed.
+- **Storage.** On the phone only: encrypted entries (one per day) and photos in the app's
+  documents folder. Network calls go through one allow-listed, HTTPS-only `secureFetch`.
 
-## Scripts
+Model training code and results are in [ml/](ml) (scripts and notes only; data and weights are
+not in the repo).
 
-- `npm run typecheck`
-- `npx expo start`
+## Development
 
-## Installing the standalone app (no Expo Go)
+Requires Node.js 20 or newer.
 
-Every merge into `develop` builds an unsigned iPhone app on a free GitHub macOS runner (`.github/workflows/ios-build.yml`, free because the repo is public). The newest build is always at
-https://github.com/Slay-MIT/FoodWatch/releases/download/develop-latest/FoodWatch.ipa
+```powershell
+npm install
+npm test            # unit tests (src/**/__tests__), Node's test runner via tsx
+npm run typecheck
+npx expo start      # dev server
+```
 
-Install it with a free Apple ID using SideStore (on the phone, no cable after a one-time setup) or Sideloadly (from the PC). With a free Apple ID the install expires after 7 days; SideStore can refresh it on the phone. Step-by-step: [docs/INSTALL_IPHONE.md](docs/INSTALL_IPHONE.md).
+Expo Go works for quick checks of screens and logging, but it does not include FoodWatch's
+native modules, so the scanner and label photos only work in the installed build.
 
-## Tests
+```
+src/app/              routes (Expo Router): tabs (Today, Pantry, Settings), add (photo),
+                      log-food (manual), entry, calendar, trends, onboarding
+src/features/         calendar, foods, onboarding, pantry, scanner, trends
+src/lib/              logStore, settings, usda, recognize, ml/ (models, servings), security/
+src/ui/               design system: theme tokens and shared components (import from '../ui')
+src/components/       screen-specific pieces (DaySummary, ItemsEditor, MealPicker, ...)
+modules/              local Expo modules in Swift: dish-classifier, text-recognizer
+plugins/              config plugin that bundles the model files into the iOS app
+scripts/              Core ML conversion, serving table builder, icon generator
+ml/                   offline model training scripts and results
+```
 
-`npm test` runs the unit tests (`src/**/__tests__`) with Node's test runner.
+## Credits
 
-The app icon and splash screen only show in a real build (the standalone build above). Expo Go shows its own.
+- Indian dish servings and nutrition: [Katori Indian Food Dataset](https://getkatori.com/data),
+  CC BY 4.0, credit getkatori.com.
+- Nutrition per 100 g: [USDA FoodData Central](https://fdc.nal.usda.gov/) (public domain).
+- Packaged foods by barcode: [Open Food Facts](https://world.openfoodfacts.org/) (ODbL).
+- Model training data: Food-101 (ETH Zurich) and Nutrition5k (Google, CC BY 4.0), plus the extra
+  Indian dish photos described in [ml/](ml). Base models: EfficientNetV2 (torchvision, BSD) and
+  SmolVLM (Apache 2.0).
+
+These credits are also shown in the app under Settings > About & credits.
