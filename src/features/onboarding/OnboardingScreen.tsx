@@ -2,8 +2,9 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import * as Haptics from 'expo-haptics';
 import { Image } from 'expo-image';
 import { useEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from 'react';
-import { Animated, Easing, KeyboardAvoidingView, Linking, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Alert, Animated, Easing, KeyboardAvoidingView, Linking, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { describeError } from '../../lib/errors';
 import { completeOnboarding, saveGoals, saveProfile, useSettings } from '../../lib/settings';
 import type { Goals } from '../../types/log';
 import { Button, Card, NumberField, OptionList, ProgressRing, Segmented, font, radius, space, useTheme } from '../../ui';
@@ -105,6 +106,8 @@ export default function OnboardingScreen() {
       if (goals) await saveGoals(goals);
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
       await completeOnboarding(); // root layout swaps to the tabs
+    } catch (e) {
+      Alert.alert('Setup not saved', describeError(e));
     } finally {
       setSaving(false);
     }
@@ -114,6 +117,8 @@ export default function OnboardingScreen() {
     setSaving(true);
     try {
       await completeOnboarding(); // keeps the default goals, editable in Settings
+    } catch (e) {
+      Alert.alert('Could not skip setup', describeError(e));
     } finally {
       setSaving(false);
     }

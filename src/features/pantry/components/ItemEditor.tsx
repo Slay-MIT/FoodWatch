@@ -24,6 +24,7 @@ import { parseNutritionLabel } from '../labelParser';
 import { Chips } from './Chips';
 import { usePantryStyles } from './theme';
 import { dayKey, shiftDay } from '../../../lib/dates';
+import { describeError } from '../../../lib/errors';
 
 const UNITS: { value: Unit; label: string }[] = [
   { value: 'g', label: 'grams' },
@@ -175,6 +176,16 @@ export function ItemEditor({ visible, item, onClose }: { visible: boolean; item?
       Alert.alert('Add a name and an amount');
       return;
     }
+    try {
+      await savePantryChange(qty);
+    } catch (e) {
+      Alert.alert('Could not save', describeError(e));
+      return;
+    }
+    onClose();
+  };
+
+  const savePantryChange = async (qty: number) => {
     const expiresOn = expiry === 'keep' ? item?.expiresOn : expiry === 'none' ? undefined : addDays(Number(expiry));
     if (item) {
       // expiresOn is always passed, so "No date" really removes an existing date.
@@ -205,7 +216,6 @@ export function ItemEditor({ visible, item, onClose }: { visible: boolean; item?
         expiresOn,
       });
     }
-    onClose();
   };
 
   const remove = () => {
@@ -216,7 +226,12 @@ export function ItemEditor({ visible, item, onClose }: { visible: boolean; item?
         text: 'Remove',
         style: 'destructive',
         onPress: async () => {
-          await removePantryItem(item.id);
+          try {
+            await removePantryItem(item.id);
+          } catch (e) {
+            Alert.alert('Could not remove', describeError(e));
+            return;
+          }
           onClose();
         },
       },

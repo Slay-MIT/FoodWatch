@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { ActivityIndicator, Pressable, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, Pressable, Text, View } from 'react-native';
+import { describeError } from '../../../lib/errors';
 import type { MealSuggestion } from '../suggest';
 import { MacroRow } from './MacroRow';
 import { usePantryStyles } from './theme';
@@ -24,6 +25,8 @@ export function SuggestionCard({
     try {
       await onLog(suggestion, usedPantry);
       setLogged(usedPantry ? 'pantry' : 'only');
+    } catch (e) {
+      Alert.alert('Could not log this meal', describeError(e));
     } finally {
       setBusy(false);
     }

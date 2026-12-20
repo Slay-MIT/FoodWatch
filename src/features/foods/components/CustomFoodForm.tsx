@@ -1,5 +1,6 @@
 import * as ImagePicker from 'expo-image-picker';
 import { useEffect, useState } from 'react';
+import { describeError } from '../../../lib/errors';
 import { ActivityIndicator, Alert, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { newId } from '../../../lib/id';
 import { canRecognizeText, recognizeText } from '../../../lib/ml/runner';
@@ -165,7 +166,12 @@ export function CustomFoodForm({
         from: start?.barcode || start?.food?.barcode ? 'barcode' : 'custom',
         lastUsed: new Date().toISOString(),
       };
-      await saveMyFood(saved);
+      try {
+        await saveMyFood(saved);
+      } catch (e) {
+        Alert.alert('Could not save this food', describeError(e));
+        return;
+      }
     }
     if (start?.barcode || start?.food?.barcode) item.source = { kind: 'manual', from: 'barcode' };
     onDone(editing ? null : item, saved);
