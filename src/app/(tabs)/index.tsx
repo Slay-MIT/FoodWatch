@@ -69,6 +69,14 @@ export default function TodayScreen() {
         >
           <Ionicons name="calendar-outline" size={20} color={t.accent} />
         </Pressable>
+        <Pressable
+          onPress={() => router.push({ pathname: '/trends', params: { date } })}
+          hitSlop={12}
+          accessibilityLabel="Open trends"
+          style={[styles.calButton, { backgroundColor: t.card, marginLeft: 8 }]}
+        >
+          <Ionicons name="stats-chart-outline" size={18} color={t.accent} />
+        </Pressable>
       </View>
 
       <ScrollView contentContainerStyle={styles.content}>
