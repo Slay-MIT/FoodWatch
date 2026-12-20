@@ -25,8 +25,8 @@ const STATUS_LABEL: Record<DayStatus, string> = {
 };
 
 function statusColor(t: Theme, s: DayStatus): string {
-  if (s === 'met') return t.accent;
-  if (s === 'close') return t.carbs;
+  if (s === 'met') return t.highlight;
+  if (s === 'close') return t.highlightSoft;
   if (s === 'missed') return t.danger;
   return t.track;
 }
@@ -70,7 +70,8 @@ export default function CalendarScreen() {
   const selectedEntries = byDay.get(selected);
   const selectedTotals = dayNutrients(selectedEntries ?? []);
   const selectedStatus = statusOf(selected) ?? 'empty';
-  const onColor = dark ? '#000000' : '#FFFFFF';
+  // Text on a filled day: near-black on apricot, ink on the soft tint, contrast text on red.
+  const onColor = (s: DayStatus) => (s === 'met' ? '#171717' : s === 'close' ? t.highlightInk : dark ? '#111111' : '#FFFFFF');
 
   const [y, m] = month.split('-').map(Number);
   const monthTitle = new Date(y, m - 1, 1).toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
@@ -146,14 +147,14 @@ export default function CalendarScreen() {
                       style={[
                         styles.box,
                         { backgroundColor: future ? 'transparent' : statusColor(t, shown) },
-                        isToday && { borderWidth: 2, borderColor: t.accent },
+                        isToday && { borderWidth: 2, borderColor: t.muted },
                         isSel && { borderWidth: 2.5, borderColor: t.text },
                       ]}
                     >
                       <Text
                         style={[
                           styles.dayNum,
-                          { color: future ? t.faint : filled ? onColor : t.text },
+                          { color: future ? t.faint : filled ? onColor(shown) : t.text },
                           isToday && { fontWeight: '800' },
                         ]}
                       >
