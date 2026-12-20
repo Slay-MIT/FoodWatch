@@ -44,7 +44,8 @@ Developer account are needed.
 1. Every merge into `develop` builds an unsigned app on a free GitHub macOS runner
    ([ios-build.yml](.github/workflows/ios-build.yml)). The newest build is always at
    https://github.com/Slay-MIT/FoodWatch/releases/download/develop-latest/FoodWatch.ipa
-2. On a Windows PC, install iTunes and iCloud (the apple.com versions) and
+2. On a Windows PC, install iTunes from apple.com (the website installer, not the Microsoft
+   Store app), iCloud for Windows (Apple now offers it only through the Microsoft Store) and
    [Sideloadly](https://sideloadly.io).
 3. Plug in and unlock the iPhone, drag `FoodWatch.ipa` into Sideloadly, sign in with your free
    Apple ID and click **Start**.

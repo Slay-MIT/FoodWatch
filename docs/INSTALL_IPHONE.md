@@ -25,8 +25,9 @@ SideStore is a free, open-source app that signs and refreshes apps on the
 iPhone itself. You need the PC only once, to install it.
 
 **One-time setup**
-1. On Windows, install **iTunes** and **iCloud** from apple.com (the website
-   versions, not the Microsoft Store versions; they bring the iPhone drivers).
+1. On Windows, install **iTunes** from apple.com (the website installer, not the
+   Microsoft Store app; it brings the iPhone drivers) and **iCloud for Windows**,
+   which Apple now offers only through the Microsoft Store.
 2. On the iPhone, install **LocalDevVPN** from the App Store. SideStore uses it to
    talk to the phone's own signing service, so it can work without a computer.
 3. Download **iloader** for Windows (https://github.com/nab138/iloader, see its
@@ -48,7 +49,10 @@ won't open until you refresh; data stays.
 
 ## Option B: Sideloadly on the PC
 
-1. Install iTunes and iCloud (website versions) and **Sideloadly** (https://sideloadly.io).
+1. Install iTunes (apple.com website installer), iCloud for Windows (Microsoft Store,
+   the only place Apple offers it now) and **Sideloadly** (https://sideloadly.io).
+   Sideloadly's site still asks for a non-Store iCloud; if it can't sign in with your
+   Apple ID, that's the first thing to check.
 2. Download the `.ipa` from the link above on the PC.
 3. Plug in and unlock the phone, tap **Trust**. In Sideloadly drag in the `.ipa`,
    type your Apple ID, click **Start**, and enter the 2-factor code.
