@@ -63,7 +63,7 @@ function ItemRow({ item, onChange, onRemove }: { item: FoodItem; onChange: (p: P
   };
 
   return (
-    <View style={[styles.card, { backgroundColor: t.card }]}>
+    <View style={[styles.card, { backgroundColor: t.card, borderColor: t.border }]}>
       <View style={styles.rowTop}>
         <TextInput
           value={item.name}
@@ -158,7 +158,7 @@ function ManualItemForm({ onAdd, onCancel }: { onAdd: (item: FoodItem) => void; 
   };
 
   return (
-    <View style={[styles.card, { backgroundColor: t.card }]}>
+    <View style={[styles.card, { backgroundColor: t.card, borderColor: t.border }]}>
       {FIELDS.map((fld) => (
         <View key={fld.key} style={{ gap: 2 }}>
           <Text style={{ color: t.muted, fontSize: 12 }}>{fld.label}</Text>
@@ -183,7 +183,7 @@ function ManualItemForm({ onAdd, onCancel }: { onAdd: (item: FoodItem) => void; 
 }
 
 const styles = StyleSheet.create({
-  card: { borderRadius: 14, padding: 14, gap: 6 },
+  card: { borderRadius: 14, padding: 14, gap: 6, borderWidth: 1 },
   rowTop: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   name: { flex: 1, fontSize: 17, fontWeight: '600', padding: 0 },
   kcal: { fontSize: 16, fontWeight: '600', fontVariant: ['tabular-nums'] },
