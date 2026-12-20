@@ -11,6 +11,7 @@ import { useTheme } from '../components/theme';
 import { describeError } from '../lib/errors';
 import { dayKey, mealForTime } from '../lib/dates';
 import { addEntry, itemNutrients } from '../lib/logStore';
+import { stopVlm } from '../lib/ml/runner';
 import { analyzePlate, dishItem, recognizeMeal } from '../lib/recognize';
 import { getSettings, loadSettings } from '../lib/settings';
 import type { FoodItem, Meal } from '../types/log';
@@ -119,6 +120,8 @@ export default function AddMealScreen() {
     return () => {
       unsubscribe();
       clearTimeout(timer);
+      // Closed mid-analysis: stop the food model so the next photo doesn't wait on (or collide with) this one.
+      void stopVlm();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);

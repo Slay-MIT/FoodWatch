@@ -123,7 +123,44 @@ export async function classifyDish(imageUri: string): Promise<DishGuess[]> {
   return top.map((d) => ({ name: prettyDishName(d.label), prob: d.prob, label: d.label }));
 }
 
-async function askVlm(photoUri: string, prompt: string, maxTokens: number): Promise<string> {
+/*
+ * The model can run one completion at a time: a second call while one is running
+ * fails with "Context is busy". That happened when a Log a meal was cancelled mid-
+ * analysis and the next photo came in. So every use of the context goes through
+ * this queue, and a cancelled screen stops its completion (stopVlm).
+ */
+let vlmQueue: Promise<unknown> = Promise.resolve();
+function enqueue<T>(job: () => Promise<T>): Promise<T> {
+  const run = vlmQueue.then(job);
+  vlmQueue = run.catch(() => {});
+  return run;
+}
+
+/** Stops the completion in progress, if any (e.g. the person closed Log a meal). */
+export async function stopVlm(): Promise<void> {
+  const ctx = vlm ? await vlm.catch(() => null) : null;
+  await ctx?.stopCompletion().catch(() => {});
+}
+
+/**
+ * Frees the model (~230 MB) once nothing is using it, e.g. when the app goes to the
+ * background, so iOS is less likely to close FoodWatch. The next photo loads it again.
+ */
+export function releaseVlm(): Promise<void> {
+  return enqueue(async () => {
+    const pending = vlm;
+    if (!pending) return;
+    vlm = null;
+    const ctx = await pending.catch(() => null);
+    await ctx?.release().catch(() => {});
+  });
+}
+
+function askVlm(photoUri: string, prompt: string, maxTokens: number): Promise<string> {
+  return enqueue(() => runVlm(photoUri, prompt, maxTokens));
+}
+
+async function runVlm(photoUri: string, prompt: string, maxTokens: number): Promise<string> {
   const ctx = await getVlm();
   const res = await ctx.completion({
     messages: [
