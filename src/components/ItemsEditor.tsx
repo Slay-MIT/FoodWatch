@@ -62,7 +62,7 @@ function ItemRow({ item, onChange, onRemove }: { item: FoodItem; onChange: (p: P
   // Follow grams set from outside this box (e.g. the Small / Medium / Large picker),
   // but leave it alone while the person is typing a value that already matches.
   useEffect(() => {
-    setGramsText((text) => (parseFloat(text) === item.grams ? text : String(item.grams)));
+    setGramsText((text) => (parseFloat(text.replace(',', '.')) === item.grams ? text : String(item.grams)));
   }, [item.grams]);
 
   const step = (delta: number) => {

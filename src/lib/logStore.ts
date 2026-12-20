@@ -76,9 +76,27 @@ async function flush() {
     waits.forEach(([d, w]) => w.resolve(days.get(d)!));
   } catch (e) {
     waits.forEach(([, w]) => w.reject(e));
+    retrySoon(batch);
   } finally {
     batch.forEach((d) => pending.delete(d));
   }
+}
+
+/*
+ * A failed read (e.g. the keychain was briefly unavailable) leaves the day unloaded,
+ * never empty, so nothing can overwrite it. Retry a few times so a screen waiting on
+ * it doesn't show a skeleton forever.
+ */
+const retries = new Map<string, number>();
+function retrySoon(dates: string[]) {
+  setTimeout(() => {
+    for (const d of dates) {
+      const n = retries.get(d) ?? 0;
+      if (n >= 5 || days.has(d)) continue;
+      retries.set(d, n + 1);
+      void loadDay(d).catch(() => {});
+    }
+  }, 1500);
 }
 
 function loadDay(date: string): Promise<LogEntry[]> {

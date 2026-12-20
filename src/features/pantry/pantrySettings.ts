@@ -37,7 +37,7 @@ export function useMealCaps(): MealCaps {
   const [caps, setCaps] = useState<MealCaps>(cache ?? DEFAULT_MEAL_CAPS);
   useEffect(() => {
     let alive = true;
-    getMealCaps().then((c) => alive && setCaps(c));
+    getMealCaps().then((c) => alive && setCaps(c)).catch(() => {}); // storage locked: keep showing the defaults
     listeners.add(setCaps);
     return () => {
       alive = false;
