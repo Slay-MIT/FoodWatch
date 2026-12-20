@@ -8,10 +8,12 @@ type Props = {
   unit?: string;
   placeholder?: string;
   error?: string;
+  /** Spoken name when the visible label is blank (e.g. the inches half of a height). */
+  accessibilityLabel?: string;
 };
 
 /** Labelled numeric input with a unit suffix and an inline error line. */
-export function NumberField({ label, value, onChangeText, unit, placeholder, error }: Props) {
+export function NumberField({ label, value, onChangeText, unit, placeholder, error, accessibilityLabel }: Props) {
   const t = useTheme();
   return (
     <View style={{ flex: 1 }}>
@@ -24,7 +26,7 @@ export function NumberField({ label, value, onChangeText, unit, placeholder, err
           placeholder={placeholder}
           placeholderTextColor={t.faint}
           style={[styles.input, { color: t.text }]}
-          accessibilityLabel={label}
+          accessibilityLabel={accessibilityLabel ?? label}
         />
         {unit ? <Text style={[styles.unit, { color: t.muted }]}>{unit}</Text> : null}
       </View>

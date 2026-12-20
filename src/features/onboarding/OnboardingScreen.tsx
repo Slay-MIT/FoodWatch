@@ -168,19 +168,19 @@ export default function OnboardingScreen() {
             onChange={setSex}
           />
           <View style={{ gap: space.md, marginTop: space.lg }}>
-            <NumberField label="Age" value={age} onChangeText={setAge} unit="years" placeholder="30" error={showErrors ? errors.age : undefined} />
+            <NumberField label="Age" value={age} onChangeText={setAge} unit="years" placeholder="e.g. 30" error={showErrors ? errors.age : undefined} />
             {units === 'metric' ? (
-              <NumberField label="Height" value={cm} onChangeText={setCm} unit="cm" placeholder="175" error={showErrors ? errors.height : undefined} />
+              <NumberField label="Height" value={cm} onChangeText={setCm} unit="cm" placeholder="e.g. 175" error={showErrors ? errors.height : undefined} />
             ) : (
               <View style={{ flexDirection: 'row', gap: space.md }}>
-                <NumberField label="Height" value={ft} onChangeText={setFt} unit="ft" placeholder="5" error={showErrors ? errors.height : undefined} />
-                <NumberField label=" " value={inch} onChangeText={setInch} unit="in" placeholder="10" />
+                <NumberField label="Height" value={ft} onChangeText={setFt} unit="ft" placeholder="e.g. 5" error={showErrors ? errors.height : undefined} />
+                <NumberField label=" " value={inch} onChangeText={setInch} unit="in" placeholder="e.g. 10" accessibilityLabel="Height, inches" />
               </View>
             )}
             {units === 'metric' ? (
-              <NumberField label="Weight" value={kg} onChangeText={setKg} unit="kg" placeholder="75" error={showErrors ? errors.weight : undefined} />
+              <NumberField label="Weight" value={kg} onChangeText={setKg} unit="kg" placeholder="e.g. 75" error={showErrors ? errors.weight : undefined} />
             ) : (
-              <NumberField label="Weight" value={lb} onChangeText={setLb} unit="lb" placeholder="165" error={showErrors ? errors.weight : undefined} />
+              <NumberField label="Weight" value={lb} onChangeText={setLb} unit="lb" placeholder="e.g. 165" error={showErrors ? errors.weight : undefined} />
             )}
           </View>
         </>

@@ -1,9 +1,9 @@
 import * as Haptics from 'expo-haptics';
 import { useEffect, useRef, useState } from 'react';
-import { Alert, KeyboardAvoidingView, Linking, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
+import { Alert, KeyboardAvoidingView, Linking, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useTheme } from '../../components/theme';
-import { Button, Card, ScreenHeader, SectionHeader } from '../../ui';
+import { Button, Card, ScreenHeader, SectionHeader, Switch } from '../../ui';
 import { onDeviceAvailable } from '../../lib/ml/runner';
 import { setAppLockEnabled, useAppLock } from '../../lib/security/appLock';
 import { resetOnboarding, saveGoals, saveUsdaKey, useSettings } from '../../lib/settings';
@@ -122,7 +122,7 @@ function SecuritySection() {
     <Section title="Privacy & security">
       <View style={styles.goalRow}>
         <Text style={{ color: t.text, flex: 1, fontSize: 16 }}>Lock with Face ID</Text>
-        <Switch value={lock.enabled} onValueChange={(v) => void toggle(v)} />
+        <Switch value={lock.enabled} onValueChange={(v) => void toggle(v)} accessibilityLabel="Lock with Face ID" />
       </View>
       <Text style={{ color: t.muted }}>
         Asks for Face ID (or your passcode) when FoodWatch opens and after 30 seconds away. Your food log and goals are always stored

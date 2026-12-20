@@ -232,7 +232,7 @@ export function ItemEditor({ visible, item, onClose }: { visible: boolean; item?
               {!item && (
                 <View style={{ flexDirection: 'row', marginBottom: 6 }}>
                   {canRecognizeText && (
-                    <Pressable onPress={readLabel} hitSlop={8} disabled={readingLabel} style={{ marginRight: 16 }}>
+                    <Pressable accessibilityRole="button" onPress={readLabel} hitSlop={8} disabled={readingLabel} accessibilityLabel="Photo of label" accessibilityState={{ busy: readingLabel }} style={{ marginRight: 16 }}>
                       {readingLabel ? (
                         <ActivityIndicator color={colors.accent} />
                       ) : (
@@ -240,7 +240,7 @@ export function ItemEditor({ visible, item, onClose }: { visible: boolean; item?
                       )}
                     </Pressable>
                   )}
-                  <Pressable onPress={() => setScanning(true)} hitSlop={8}>
+                  <Pressable accessibilityRole="button" onPress={() => setScanning(true)} hitSlop={8}>
                     <Text style={{ color: colors.accent, fontSize: 15, fontWeight: '600' }}>Scan barcode</Text>
                   </Pressable>
                 </View>
@@ -258,7 +258,7 @@ export function ItemEditor({ visible, item, onClose }: { visible: boolean; item?
               }}
             />
             {matches.map((m) => (
-              <Pressable key={m.id} onPress={() => pick(m)} style={{ paddingVertical: 10, borderBottomWidth: 1, borderColor: colors.border }}>
+              <Pressable accessibilityRole="button" key={m.id} onPress={() => pick(m)} style={{ paddingVertical: 10, borderBottomWidth: 1, borderColor: colors.border }}>
                 <Text style={{ fontSize: 15, color: colors.text }}>{m.name}</Text>
                 <Text style={s.muted}>
                   {m.per100g.calories} kcal · {m.per100g.protein} g protein per 100 g
@@ -269,7 +269,7 @@ export function ItemEditor({ visible, item, onClose }: { visible: boolean; item?
               <Text style={[s.label, { marginTop: 12 }]}>From the USDA food database</Text>
             )}
             {usda.map((m) => (
-              <Pressable key={m.id} onPress={() => pick(m)} style={{ paddingVertical: 10, borderBottomWidth: 1, borderColor: colors.border }}>
+              <Pressable accessibilityRole="button" key={m.id} onPress={() => pick(m)} style={{ paddingVertical: 10, borderBottomWidth: 1, borderColor: colors.border }}>
                 <Text style={{ fontSize: 15, color: colors.text }}>{m.name}</Text>
                 <Text style={s.muted}>
                   {m.per100g.calories} kcal · {m.per100g.protein} g protein per 100 g
@@ -325,7 +325,7 @@ export function ItemEditor({ visible, item, onClose }: { visible: boolean; item?
           )}
 
           {item && (
-            <Pressable onPress={remove} style={{ marginTop: 32, alignItems: 'center' }}>
+            <Pressable accessibilityRole="button" onPress={remove} style={{ marginTop: 32, alignItems: 'center' }}>
               <Text style={{ color: colors.danger, fontSize: 16 }}>Remove from pantry</Text>
             </Pressable>
           )}

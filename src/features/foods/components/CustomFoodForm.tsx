@@ -1,12 +1,12 @@
 import * as ImagePicker from 'expo-image-picker';
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Alert, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { newId } from '../../../lib/id';
 import { canRecognizeText, recognizeText } from '../../../lib/ml/runner';
 import { cleanText } from '../../../lib/security/validate';
 import type { FoodItem } from '../../../types/log';
 import type { Nutrients } from '../../../types/nutrition';
-import { Button, NumberField, ScreenHeader, Segmented, font, radius, space, useTheme } from '../../../ui';
+import { Button, NumberField, ScreenHeader, Segmented, Switch, font, radius, space, useTheme } from '../../../ui';
 import { parseNutritionLabel } from '../../pantry/labelParser';
 import { customFoodToItem, kcalFromMacros, looksImplausible, type MyFood } from '../convert';
 import { saveMyFood } from '../myFoods';
@@ -186,7 +186,7 @@ export function CustomFoodForm({
             <View style={styles.labelRow}>
               <Text style={[styles.label, { color: t.muted }]}>Food name</Text>
               {canRecognizeText && (
-                <Pressable onPress={readLabel} disabled={reading} hitSlop={8}>
+                <Pressable accessibilityRole="button" onPress={readLabel} disabled={reading} hitSlop={8} accessibilityLabel="Photo of label" accessibilityState={{ busy: reading }}>
                   {reading ? (
                     <ActivityIndicator color={t.accent} />
                   ) : (
@@ -256,7 +256,7 @@ export function CustomFoodForm({
               ))}
           </View>
           {!more && (
-            <Pressable onPress={() => setMore(true)} hitSlop={8} style={{ alignSelf: 'flex-start' }}>
+            <Pressable accessibilityRole="button" onPress={() => setMore(true)} hitSlop={8} style={{ alignSelf: 'flex-start' }}>
               <Text style={{ color: t.accent, fontWeight: '600' }}>+ Fiber, sugar, sodium</Text>
             </Pressable>
           )}
@@ -273,7 +273,7 @@ export function CustomFoodForm({
                 <Text style={[font.body, { color: t.text }]}>Save to My foods</Text>
                 <Text style={[font.footnote, { color: t.muted }]}>Find it in search next time</Text>
               </View>
-              <Switch value={keep} onValueChange={setKeep} />
+              <Switch value={keep} onValueChange={setKeep} accessibilityLabel="Save to My foods" />
             </View>
           )}
 

@@ -43,7 +43,7 @@ export function ItemsEditor({
           }}
         />
       ) : (
-        <Pressable onPress={() => setAdding(true)} style={[styles.addBtn, { borderColor: t.border }]}>
+        <Pressable accessibilityRole="button" onPress={() => setAdding(true)} style={[styles.addBtn, { borderColor: t.border }]}>
           <Text style={{ color: t.accent, fontWeight: '600' }}>+ Add a food by hand</Text>
         </Pressable>
       )}
@@ -99,7 +99,7 @@ function ItemRow({ item, onChange, onRemove }: { item: FoodItem; onChange: (p: P
           P {grams(n.protein)} · C {grams(n.carbs)} · F {grams(n.fat)}
         </Text>
       </View>
-      <Pressable onPress={onRemove} hitSlop={8} style={{ alignSelf: 'flex-start' }}>
+      <Pressable accessibilityRole="button" onPress={onRemove} hitSlop={8} style={{ alignSelf: 'flex-start' }}>
         <Text style={{ color: t.danger, fontSize: 13 }}>Remove</Text>
       </Pressable>
     </View>
@@ -122,7 +122,7 @@ function sourceLabel(source: NutritionSource): string {
 function StepButton({ label, onPress }: { label: string; onPress: () => void }) {
   const t = useTheme();
   return (
-    <Pressable onPress={onPress} style={[styles.stepBtn, { backgroundColor: t.track }]} accessibilityLabel={label === '+' ? 'More grams' : 'Fewer grams'}>
+    <Pressable accessibilityRole="button" onPress={onPress} style={[styles.stepBtn, { backgroundColor: t.track }]} accessibilityLabel={label === '+' ? 'More grams' : 'Fewer grams'}>
       <Text style={{ color: t.text, fontSize: 18, fontWeight: '600' }}>{label}</Text>
     </Pressable>
   );
@@ -171,10 +171,10 @@ function ManualItemForm({ onAdd, onCancel }: { onAdd: (item: FoodItem) => void; 
         </View>
       ))}
       <View style={{ flexDirection: 'row', gap: 16, justifyContent: 'flex-end', marginTop: 4 }}>
-        <Pressable onPress={onCancel}>
+        <Pressable accessibilityRole="button" onPress={onCancel}>
           <Text style={{ color: t.muted }}>Cancel</Text>
         </Pressable>
-        <Pressable onPress={submit} disabled={!valid}>
+        <Pressable accessibilityRole="button" onPress={submit} disabled={!valid} accessibilityState={{ disabled: !valid }}>
           <Text style={{ color: valid ? t.accent : t.muted, fontWeight: '600' }}>Add</Text>
         </Pressable>
       </View>

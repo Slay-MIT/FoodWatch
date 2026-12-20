@@ -9,7 +9,7 @@ export function MealPicker({ value, onChange }: { value: Meal; onChange: (m: Mea
       {MEALS.map((m) => {
         const on = m === value;
         return (
-          <Pressable
+          <Pressable accessibilityRole="button"
             key={m}
             onPress={() => onChange(m)}
             style={[styles.chip, { backgroundColor: on ? t.accent : t.card, borderColor: on ? t.accent : t.border }]}
