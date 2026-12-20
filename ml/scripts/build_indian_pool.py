@@ -39,6 +39,7 @@ def near(h, hashes, dist):
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--no-hf", action="store_true")
+    p.add_argument("--out", default="indian_pool.jsonl", help="file name under data/")
     args = p.parse_args()
     test = [dhash(f) for t in ("wild", "fresh") if (DATA / t).exists() for f in (DATA / t).rglob("*.jpg")]
     sources = [("commons", DATA / "indian_commons")] + ([] if args.no_hf else [("hf", DATA / "indian_hf")])
@@ -62,7 +63,7 @@ def main():
                 continue
             seen.append(h)
             kept.append({"file": path.relative_to(DATA).as_posix(), "dish": r["dish"], "source": name})
-    with open(DATA / "indian_pool.jsonl", "w", encoding="utf-8") as fh:
+    with open(DATA / args.out, "w", encoding="utf-8") as fh:
         for r in kept:
             fh.write(json.dumps(r) + "\n")
     per = {}

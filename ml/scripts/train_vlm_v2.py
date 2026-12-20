@@ -103,7 +103,7 @@ def as_single_dish_items(dish_samples, every, set_name):
     return out
 
 
-INDIAN_POOL = ROOT / "data" / "indian_pool.jsonl"  # build_indian_pool.py (Commons + HF, deduped)
+INDIAN_POOL = ROOT / "data" / os.environ.get("INDIAN_POOL", "indian_pool.jsonl")  # build_indian_pool.py output
 MIN_INDIAN = 20
 
 
