@@ -70,8 +70,8 @@ export function SuggestionCard({
           {!almost && onLog && (
             <View style={{ marginTop: 12 }}>
               {logged ? (
-                <View style={[s.button, { backgroundColor: colors.accentSoft }]}>
-                  <Text style={[s.buttonText, { color: colors.accent }]}>
+                <View style={[s.button, { backgroundColor: colors.highlightSoft }]}>
+                  <Text style={[s.buttonText, { color: colors.highlightInk }]}>
                     {logged === 'pantry' ? 'Logged, and taken out of your pantry' : 'Logged. Pantry unchanged'}
                   </Text>
                 </View>

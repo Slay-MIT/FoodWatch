@@ -11,7 +11,7 @@ function makeStyles(c: Theme) {
       padding: space.md + 2,
       marginHorizontal: space.lg,
       marginBottom: 10,
-      borderWidth: StyleSheet.hairlineWidth,
+      borderWidth: 1,
       borderColor: c.border,
     },
     title: { ...font.headline, color: c.text },

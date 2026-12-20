@@ -19,5 +19,5 @@ export function Card({ children, onPress, style }: Props) {
 }
 
 const styles = StyleSheet.create({
-  card: { borderRadius: radius.lg, padding: space.lg, borderWidth: StyleSheet.hairlineWidth },
+  card: { borderRadius: radius.lg, padding: space.lg, borderWidth: 1 },
 });
