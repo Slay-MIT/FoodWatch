@@ -1,5 +1,6 @@
 import { Text, View } from 'react-native';
 import type { NutritionFacts } from '../types';
+import { kcal } from '../../../lib/format';
 import { usePantryStyles } from './theme';
 
 export function MacroRow({ facts, compact }: { facts: NutritionFacts; compact?: boolean }) {
@@ -12,7 +13,7 @@ export function MacroRow({ facts, compact }: { facts: NutritionFacts; compact?: 
   );
   return (
     <View style={{ flexDirection: 'row', marginTop: 8 }}>
-      {cell('kcal', String(Math.round(facts.calories)), colors.text)}
+      {cell('kcal', kcal(facts.calories), colors.text)}
       {cell('protein', `${Math.round(facts.protein)} g`, colors.protein)}
       {cell('carbs', `${Math.round(facts.carbs)} g`, colors.carbs)}
       {cell('fat', `${Math.round(facts.fat)} g`, colors.fat)}

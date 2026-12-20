@@ -18,7 +18,7 @@ export default function PantryScreen() {
       <View style={{ marginHorizontal: space.lg, marginTop: space.xs }}>
         <Segmented options={TABS} value={tab} onChange={setTab} />
       </View>
-      {tab === 'ideas' ? <MealIdeas /> : <PantryList />}
+      {tab === 'ideas' ? <MealIdeas onAddFood={() => setTab('pantry')} /> : <PantryList />}
     </Screen>
   );
 }
