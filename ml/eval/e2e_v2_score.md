@@ -1,0 +1,36 @@
+| Set | Photos | Classifier top-1 / top-3 (Food-101 labels) | Right dish in chips | VLM dish answer right | Valid JSON | Avg items | Plate weight error | Ingredient F1 | Classifier ms | VLM ms |
+|---|---|---|---|---|---|---|---|---|---|---|
+| food101 | 202 | 89.6% / 97.0% (n=202) | 97.0% | 87.1% | 100.0% | 5.0 | n/a | n/a | 24 | 506 |
+| n5k_angled | 60 | n/a | n/a | n/a | 100.0% | 3.9 | 50 g / 46.3% | 0.58 | 21 | 413 |
+| n5k_overhead | 100 | n/a | n/a | n/a | 100.0% | 4.3 | 35 g / 27.8% | 0.58 | 21 | 410 |
+| wild_indian | 97 | 58.3% / 58.3% (n=24) | 16.5% | 12.4% | 100.0% | 5.7 | n/a | n/a | 23 | 446 |
+| wild_western | 73 | 87.7% / 97.3% (n=73) | 97.3% | 86.3% | 100.0% | 4.0 | n/a | n/a | 22 | 422 |
+
+### Per dish (in-the-wild photos)
+
+| Dish | Photos | Top chip right | Right dish in chips | VLM dish right | Avg items | Example |
+|---|---|---|---|---|---|---|
+| biryani | 8 | 0.0% | 0.0% | 0.0% | 6.1 | chips=[Paella 86%, Fried rice 1%, Fish and chips 0%] vlm_dish="paella" items=[{"name":"fried rice","grams":170},{"name":"chicken","grams":131},{"name":"egg whites","grams":50},{"name":"cherry tomatoes","grams":30},{"name":"onions","grams":20},{"name":"olive oil","grams":7},{"name":"vinegar","grams":5}] |
+| caesar salad | 10 | 100.0% | 100.0% | 90.0% | 3.3 | chips=[Caesar salad 84%, Greek salad 1%, Dumplings 0%] vlm_dish="caesar salad" items=[{"name":"caesar salad","grams":218}] |
+| chole | 8 | 0.0% | 0.0% | 0.0% | 5.5 | chips=[Tacos 42%, Samosa 14%, Chicken quesadilla 11%] vlm_dish="samosa" items=[{"name":"bibimbap","grams":119},{"name":"wheat berry","grams":10},{"name":"chard","grams":2},{"name":"olive oil","grams":2}] |
+| dal | 5 | 0.0% | 0.0% | 0.0% | 3.8 | chips=[Lobster bisque 53%, Chicken curry 29%, Clam chowder 2%] vlm_dish="chicken curry" items=[{"name":"chicken curry","grams":149}] |
+| dosa | 8 | 0.0% | 0.0% | 0.0% | 5.5 | chips=[Breakfast burrito 18%, Spring rolls 17%, Apple pie 16%] vlm_dish="samosa" items=[{"name":"bulgur","grams":80},{"name":"celery","grams":28},{"name":"milk","grams":20},{"name":"arugula","grams":10},{"name":"chard","grams":5},{"name":"olive oil","grams":4}] |
+| egg curry / omelette | 8 | 0.0% | 25.0% | 0.0% | 7.0 | chips=[Grilled salmon 8%, Ravioli 8%, Foie gras 7%] vlm_dish="escargots" items=[{"name":"roasted potatoes","grams":118},{"name":"chicken","grams":91},{"name":"arugula","grams":20},{"name":"wheat berry","grams":12},{"name":"cauliflower","grams":6},{"name":"green beans","grams":3},{"name":"spinach (raw)","grams":3}] |
+| french fries | 10 | 80.0% | 100.0% | 90.0% | 2.3 | chips=[French fries 88%, Hamburger 1%, Lobster roll sandwich 0%] vlm_dish="french fries" items=[{"name":"french fries","grams":110}] |
+| fried rice | 10 | 70.0% | 90.0% | 60.0% | 3.6 | chips=[Paella 82%, Fried rice 1%, Scallops 1%] vlm_dish="fried rice" items=[{"name":"fried rice","grams":237}] |
+| fruit plate | 7 | 0.0% | 0.0% | 0.0% | 4.3 | chips=[Deviled eggs 51%, Caprese salad 15%, Scallops 4%] vlm_dish="caprese salad" items=[{"name":"apple","grams":142},{"name":"caprese salad","grams":41},{"name":"spinach (raw)","grams":8}] |
+| hamburger | 10 | 90.0% | 100.0% | 90.0% | 5.8 | chips=[Hamburger 81%, Red velvet cake 1%, French fries 1%] vlm_dish="hamburger" items=[{"name":"hamburger","grams":156},{"name":"honeydew melons","grams":42},{"name":"cheese","grams":34}] |
+| idli | 4 | 0.0% | 0.0% | 0.0% | 5.8 | chips=[Chicken curry 19%, Deviled eggs 12%, Macarons 12%] vlm_dish="peking duck" items=[{"name":"pork","grams":152},{"name":"bok choy","grams":72},{"name":"white rice","grams":32},{"name":"sugar","grams":16},{"name":"soy sauce","grams":6},{"name":"garlic","grams":4}] |
+| pancakes | 10 | 100.0% | 100.0% | 100.0% | 2.3 | chips=[Pancakes 81%, Tiramisu 2%, Chicken quesadilla 0%] vlm_dish="pancakes" items=[{"name":"pancakes","grams":177},{"name":"walnuts","grams":36},{"name":"chicken apple sausage","grams":32}] |
+| paneer dish | 5 | 0.0% | 0.0% | 0.0% | 6.2 | chips=[Gnocchi 56%, French fries 15%, Fried calamari 4%] vlm_dish="chicken wings" items=[{"name":"chicken thighs","grams":260},{"name":"chicken","grams":202},{"name":"carrot","grams":111},{"name":"brown rice","grams":30},{"name":"chard","grams":9},{"name":"olive oil","grams":6}] |
+| pizza | 9 | 88.9% | 100.0% | 88.9% | 2.6 | chips=[Pizza 87%, Pancakes 1%, French toast 1%] vlm_dish="pizza" items=[{"name":"pizza","grams":178}] |
+| poha | 4 | 0.0% | 0.0% | 0.0% | 7.0 | chips=[Paella 72%, Fried rice 6%, Risotto 4%] vlm_dish="paella" items=[{"name":"fried rice","grams":150},{"name":"sashimi","grams":109},{"name":"cherry tomatoes","grams":88},{"name":"cucumbers","grams":26},{"name":"onions","grams":24},{"name":"kale","grams":14},{"name":"shallots","grams":10},{"name":"garlic","grams":5}] |
+| rajma | 8 | 0.0% | 0.0% | 0.0% | 7.4 | chips=[Fried rice 91%, Chicken curry 1%, Omelette 0%] vlm_dish="lobster bisque" items=[{"name":"chicken","grams":111},{"name":"white rice","grams":92},{"name":"fish","grams":67},{"name":"green beans","grams":19},{"name":"artichokes","grams":19},{"name":"chicken salad","grams":11},{"name":"brown rice","grams":11},{"name":"olive oil","grams":6}] |
+| rice with curry | 8 | 75.0% | 75.0% | 62.5% | 7.3 | chips=[Chicken curry 88%, Omelette 1%, Fried rice 1%] vlm_dish="chicken curry" items=[{"name":"white rice","grams":149},{"name":"chicken curry","grams":101},{"name":"samosa","grams":57},{"name":"wheat berry","grams":20},{"name":"spinach (raw)","grams":18},{"name":"garlic","grams":5},{"name":"onions","grams":4},{"name":"olive oil","grams":4}] |
+| roti / chapati | 8 | 0.0% | 0.0% | 0.0% | 5.6 | chips=[Peking duck 22%, Hummus 21%, Cup cakes 13%] vlm_dish="pancakes" items=[{"name":"tortilla","grams":90}] |
+| sabzi | 8 | 0.0% | 0.0% | 0.0% | 5.9 | chips=[Chicken curry 71%, Omelette 9%, Breakfast burrito 4%] vlm_dish="carrot cake" items=[{"name":"cauliflower","grams":217},{"name":"scrambled eggs","grams":125},{"name":"sausage","grams":54},{"name":"carrot","grams":11}] |
+| samosa | 10 | 90.0% | 90.0% | 80.0% | 3.2 | chips=[Samosa 68%, Breakfast burrito 12%, Chicken quesadilla 1%] vlm_dish="samosa" items=[{"name":"samosa","grams":116}] |
+| spaghetti bolognese | 10 | 100.0% | 100.0% | 100.0% | 4.3 | chips=[Spaghetti bolognese 86%, Pad thai 0%, Waffles 0%] vlm_dish="spaghetti bolognese" items=[{"name":"spaghetti bolognese","grams":150},{"name":"rice noodles","grams":72},{"name":"cheese","grams":48}] |
+| steak | 8 | 75.0% | 100.0% | 62.5% | 6.5 | chips=[Steak 66%, Prime rib 15%, Baby back ribs 5%] vlm_dish="pork chop" items=[{"name":"chicken","grams":282},{"name":"carrot","grams":51},{"name":"cottage cheese","grams":41},{"name":"pineapple","grams":26},{"name":"bacon","grams":11},{"name":"olive oil","grams":6}] |
+| sushi | 8 | 87.5% | 100.0% | 75.0% | 4.8 | chips=[Sushi 82%, Sashimi 8%, Scallops 1%] vlm_dish="sushi" items=[{"name":"sushi","grams":149},{"name":"cantaloupe","grams":73},{"name":"broccoli","grams":39},{"name":"squash","grams":39},{"name":"cherry tomatoes","grams":30}] |
+| waffles | 8 | 87.5% | 87.5% | 100.0% | 4.3 | chips=[Churros 59%, Ravioli 13%, Onion rings 3%] vlm_dish="waffles" items=[{"name":"sausage","grams":107},{"name":"honeydew melons","grams":98},{"name":"cantaloupe","grams":75},{"name":"grapes","grams":47},{"name":"kiwi","grams":24}] |

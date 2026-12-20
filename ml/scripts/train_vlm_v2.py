@@ -54,6 +54,28 @@ def n5k_side(split):
     return out
 
 
+# Typical single serving in grams, used as the target when a photo shows one dish (Food-101, Indian
+# Commons photos). Rough household/restaurant portions; it teaches the model to answer with the dish
+# itself instead of padding the list with cafeteria items. Anything not listed uses DEFAULT_SERVING_G.
+DEFAULT_SERVING_G = 250
+SERVING_G = {
+    "dal": 200, "roti": 80, "paratha": 120, "aloo paratha": 150, "naan": 90, "biryani": 300, "pulao": 250,
+    "poha": 200, "upma": 200, "idli": 160, "dosa": 150, "uttapam": 180, "medu vada": 120, "sambar": 200,
+    "chole": 220, "rajma": 220, "palak paneer": 200, "paneer tikka": 180, "paneer butter masala": 200,
+    "aloo gobi": 180, "bhindi masala": 150, "egg curry": 220, "khichdi": 250, "pav bhaji": 300,
+    "chicken tikka masala": 250, "raita": 120, "dhokla": 150, "pakora": 120,
+    "samosa": 120, "french fries": 130, "spring rolls": 120, "macarons": 60, "donuts": 80, "churros": 100,
+    "deviled eggs": 100, "oysters": 150, "edamame": 120, "guacamole": 100, "hummus": 100, "cup cakes": 80,
+}
+NO_SINGLE_DISH = {"thali"}  # several dishes on one plate: a one-item answer would be wrong
+
+
+def single_dish_target(name):
+    g = SERVING_G.get(name, DEFAULT_SERVING_G)
+    return json.dumps({"items": [{"name": name, "g": g}], "total_g": g}, separators=(",", ":")), \
+        {"items": [{"name": name, "g": g}], "total_g": g}
+
+
 def food101(split, per_class, skip, seed):
     """per_class photos per dish, after skipping the first `skip` of a seeded shuffle (keeps val/train disjoint)."""
     base = ROOT / "data" / "food-101"
@@ -70,6 +92,56 @@ def food101(split, per_class, skip, seed):
     return out
 
 
+def as_single_dish_items(dish_samples, every, set_name):
+    """Every `every`-th dish photo also gets the portion question, answered with just that dish."""
+    out = []
+    for i, s in enumerate(dish_samples):
+        if i % every or s["a"] in NO_SINGLE_DISH:
+            continue
+        a, meta = single_dish_target(s["a"])
+        out.append(dict(kind="items", set=set_name, image=s["image"], q=Q_ITEMS, a=a, meta=meta))
+    return out
+
+
+INDIAN_POOL = ROOT / "data" / "indian_pool.jsonl"  # build_indian_pool.py (Commons + HF, deduped)
+MIN_INDIAN = 20
+
+
+def indian_by_dish(val_frac, seed):
+    """{dish: (train rows, val rows)} from the deduped pool; dishes with < MIN_INDIAN photos are left out.
+    Same seeded split as train_classifier_v3.py, so both models hold out the same photos."""
+    by = {}
+    for l in open(INDIAN_POOL, encoding="utf-8"):
+        r = json.loads(l)
+        by.setdefault(r["dish"], []).append(r)
+    rng = random.Random(seed)
+    out = {}
+    for dish, rows in sorted(by.items()):
+        if len(rows) < MIN_INDIAN:
+            continue
+        rng.shuffle(rows)
+        k = max(2, int(round(len(rows) * val_frac)))
+        out[dish] = (rows[k:], rows[:k])
+    return out
+
+
+def balanced(rows, target, rng):
+    """Exactly `target` rows: all of them repeated as needed, then a random remainder (class balance)."""
+    rep, rest = divmod(target, len(rows))
+    return rows * rep + rng.sample(rows, rest)
+
+
+def indian(val_frac, seed, target):
+    rng = random.Random(seed + 1)
+    tr, va = [], []
+    mk = lambda r, d: dict(kind="dish", set="indian", image=str(ROOT / "data" / r["file"]), q=Q_DISH, a=d,
+                           meta={"dish": d})
+    for dish, (t, v) in indian_by_dish(val_frac, seed).items():
+        tr += [mk(r, dish) for r in balanced(t, target, rng)]
+        va += [mk(r, dish) for r in v[:8]]
+    return tr, va
+
+
 def build_sets(args):
     rng = random.Random(args.seed)
     over, side = n5k_overhead("train"), n5k_side("train")
@@ -80,8 +152,19 @@ def build_sets(args):
         if d in val_ids:
             continue
         train += over.get(d, []) * args.n5k_repeat + side.get(d, [])
-    train += food101("train", args.food101_per_class, skip=args.food101_val_per_class, seed=args.seed)
+    f101 = food101("train", args.food101_per_class, skip=args.food101_val_per_class, seed=args.seed)
+    train += f101
     val = [s for d in sorted(val_ids) for s in over[d]] + food101("train", args.food101_val_per_class, 0, args.seed)
+    if args.indian:
+        ind_tr, ind_va = indian(0.12, args.seed, args.indian_per_dish)
+        train += ind_tr
+        val += ind_va
+        if args.dish_items:
+            train += as_single_dish_items(ind_tr, 2, "indian_items")
+            val += as_single_dish_items(ind_va, 1, "indian_items")
+    if args.dish_items:
+        train += as_single_dish_items(f101, args.dish_items_every, "food101_items")
+        val += as_single_dish_items(food101("train", args.food101_val_per_class, 0, args.seed), 1, "food101_items")
     test = [s for v in n5k_overhead("test").values() for s in v] + \
            [v[1] for v in n5k_side("test").values()] + \
            food101("test", 5, 0, args.seed)  # same 5/dish Food-101 test photos as v1, for a fair comparison
@@ -158,9 +241,17 @@ def evaluate(model, proc, samples, batch, device):
 
 
 def val_score(m):
-    """One number to pick the best epoch: dish accuracy, lenient ingredient F1 and portion accuracy, equally weighted."""
-    return (m.get("food101/top1", 0) + m.get("n5k/ingredient_f1_lenient", 0)
-            + max(0.0, 1 - m.get("n5k/mass_pct_err", 1))) / 3
+    """One number to pick the best epoch: dish accuracy, lenient ingredient F1 and portion accuracy, equally weighted.
+    With Indian photos, dish accuracy is the mean of Food-101 and Indian; with single-dish answers, the
+    single-dish F1 (no padded items) joins the ingredient term."""
+    dish = m.get("food101/top1", 0)
+    if "indian/top1" in m:
+        dish = (dish + m["indian/top1"]) / 2
+    ing = m.get("n5k/ingredient_f1_lenient", 0)
+    singles = [m[k] for k in ("food101_items/ingredient_f1_strict", "indian_items/ingredient_f1_strict") if k in m]
+    if singles:
+        ing = (ing + sum(singles) / len(singles)) / 2
+    return (dish + ing + max(0.0, 1 - m.get("n5k/mass_pct_err", 1))) / 3
 
 
 # ----------------------------------------------------------------------------- main
@@ -190,6 +281,13 @@ def main():
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--smoke", action="store_true")
     p.add_argument("--eval-model", type=Path, help="only score this saved model on the test sets")
+    p.add_argument("--init-from", type=Path, help="start from this saved model instead of the base model")
+    p.add_argument("--indian", action="store_true", help="add the Wikimedia Commons Indian dish photos")
+    p.add_argument("--indian-per-dish", type=int, default=250,
+                   help="dish-question samples per Indian dish per epoch (class-balanced; + half as many portion ones)")
+    p.add_argument("--dish-items", action="store_true",
+                   help="also train the portion question on single-dish photos, answered with just that dish")
+    p.add_argument("--dish-items-every", type=int, default=2)
     args = p.parse_args()
     skip = ROOT / "runs" / f"SKIP_{args.model}"
     if skip.exists() and not args.eval_model:  # lets the overnight queue drop a job without stopping the queue
@@ -207,7 +305,7 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     tb = SummaryWriter(out / "tb", flush_secs=15)
 
-    src = str(args.eval_model) if args.eval_model else MODELS[args.model]
+    src = str(args.eval_model or args.init_from or MODELS[args.model])
     proc = AutoProcessor.from_pretrained(src)
     proc.image_processor.do_image_splitting = False
     model = AutoModelForImageTextToText.from_pretrained(src, dtype=torch.float32).to(device)
@@ -216,7 +314,7 @@ def main():
     if args.smoke:
         random.shuffle(train); train = train[:args.batch_size * 40]; args.epochs = 1
         val = val[:24] + val[-24:]; test = [s for s in test if s["set"] == "n5k_side"][:24] + test[-24:]
-    sets = lambda xs: {k: sum(1 for s in xs if s["set"] == k) for k in ("n5k", "n5k_side", "food101")}
+    sets = lambda xs: {k: sum(1 for s in xs if s["set"] == k) for k in sorted({s["set"] for s in xs})}
     print(f"train {len(train)} {sets(train)} | val {sets(val)} | test {sets(test)}", flush=True)
 
     def log_eval(samples, step, tag):

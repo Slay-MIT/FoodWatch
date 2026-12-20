@@ -1,0 +1,23 @@
+file,dish,reason
+dal/05.jpg,dal,"meat dish, not dal"
+dal/06.jpg,dal,"mixed thali, no clear dal"
+dal/07.jpg,dal,mixed thali
+paneer_dish/00.jpg,paneer dish,raw paneer block
+paneer_dish/01.jpg,paneer dish,"curry + roti, paneer unclear"
+paneer_dish/03.jpg,paneer dish,paneer pizza
+poha/02.jpg,poha,raw rice flakes
+poha/05.jpg,poha,seaweed (not poha)
+poha/06.jpg,poha,dry poha flakes
+poha/07.jpg,poha,seaweed (not poha)
+fruit_plate/07.jpg,fruit plate,dessert plate
+pizza/00.jpg,pizza,"salad, not pizza"
+idli/03.jpg,idli,"vada, not idli"
+idli/04.jpg,idli,not idli
+idli/05.jpg,idli,unclear plate
+idli/07.jpg,idli,unclear
+sushi/05.jpg,sushi,not sushi
+sushi/06.jpg,sushi,sushi chef photo
+steak/03.jpg,steak,kitchen
+steak/07.jpg,steak,drinks
+waffles/02.jpg,waffles,"people, no waffles"
+waffles/05.jpg,waffles,pasta salad
