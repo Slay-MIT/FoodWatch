@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { newId } from '../lib/id';
 import { grams, kcal } from '../lib/format';
@@ -55,6 +55,11 @@ function ItemRow({ item, onChange, onRemove }: { item: FoodItem; onChange: (p: P
   const t = useTheme();
   const n = itemNutrients(item);
   const [gramsText, setGramsText] = useState(String(item.grams));
+  // Follow grams set from outside this box (e.g. the Small / Medium / Large picker),
+  // but leave it alone while the person is typing a value that already matches.
+  useEffect(() => {
+    setGramsText((text) => (parseFloat(text) === item.grams ? text : String(item.grams)));
+  }, [item.grams]);
 
   const step = (delta: number) => {
     const g = Math.max(1, Math.round(item.grams + delta));
