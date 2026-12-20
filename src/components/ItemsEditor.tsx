@@ -83,11 +83,15 @@ function ItemRow({ item, onChange, onRemove }: { item: FoodItem; onChange: (p: P
         />
         <Text style={[styles.kcal, { color: t.text }]}>{kcal(n.calories)} kcal</Text>
       </View>
-      <Text style={{ color: t.muted, fontSize: 13 }}>
-        {item.portion ? `${item.portion} · ` : ''}
-        {sourceLabel(item.source)}
-        {item.confidence === 'low' ? ' · check portion' : ''}
-      </Text>
+      {item.source.kind === 'ai' && item.per100g.calories <= 0 ? (
+        <Text style={{ color: t.danger, fontSize: 13 }}>No nutrition found: remove it and add it by hand</Text>
+      ) : (
+        <Text style={{ color: t.muted, fontSize: 13 }}>
+          {item.portion ? `${item.portion} · ` : ''}
+          {sourceLabel(item.source)}
+          {item.confidence === 'low' ? ' · check portion' : ''}
+        </Text>
+      )}
       <View style={styles.rowBottom}>
         <View style={styles.stepper}>
           <StepButton label="−" onPress={() => step(item.grams > 50 ? -10 : -5)} />

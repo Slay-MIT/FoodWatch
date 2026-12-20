@@ -14,6 +14,7 @@ import { dayKey, mealForTime } from '../lib/dates';
 import { addEntry, itemNutrients } from '../lib/logStore';
 import { stopVlm } from '../lib/ml/runner';
 import { analyzePlate, dishItem, recognizeMeal } from '../lib/recognize';
+import { usdaProblem } from '../lib/usda';
 import { getSettings, loadSettings } from '../lib/settings';
 import type { FoodItem, Meal } from '../types/log';
 import { sumNutrients } from '../types/nutrition';
@@ -26,6 +27,14 @@ type Phase =
   | { kind: 'working'; stage: string }
   | { kind: 'error'; message: string }
   | { kind: 'review' };
+
+/** Why a food came back without nutrition, in words for the person. */
+function missingReason(): string {
+  const p = usdaProblem();
+  if (p === 'rate-limit') return "USDA's free shared lookup limit is used up for now (add your own free key in Settings to raise it).";
+  if (p === 'offline') return "The USDA nutrition database couldn't be reached.";
+  return "Neither USDA nor FoodWatch's food list knows this food.";
+}
 
 const STAGE_TEXT: Record<string, string> = {
   preparing: 'Preparing photo…',
@@ -184,8 +193,23 @@ export default function AddMealScreen() {
     setPhase({ kind: 'review' });
   }
 
-  async function save() {
+  /** Foods with no nutrition found (an estimate of 0 kcal; a real 0 like water comes from USDA): never save those silently. */
+  const missing = items.filter((i) => i.source.kind === 'ai' && i.per100g.calories <= 0 && i.grams > 0);
+
+  function save() {
     if (!items.length) return;
+    if (!missing.length) return void doSave();
+    Alert.alert(
+      missing.length === 1 ? `No nutrition for ${missing[0].name}` : `No nutrition for ${missing.length} foods`,
+      `${missingReason()} They would be saved as 0 kcal. Remove them and add them by hand (+ Add a food by hand), or save anyway.`,
+      [
+        { text: 'Edit first', style: 'cancel' },
+        { text: 'Save anyway', style: 'destructive', onPress: () => void doSave() },
+      ],
+    );
+  }
+
+  async function doSave() {
     setSaving(true);
     try {
       await addEntry({
@@ -252,6 +276,11 @@ export default function AddMealScreen() {
             <TextInput value={title} onChangeText={setTitle} maxLength={200} style={[styles.title, { color: t.text }]} accessibilityLabel="Meal name" />
             <DishChips dishes={dishes} selected={title} onPick={pickDish} disabled={switching} />
             {notes ? <Text style={{ color: t.muted }}>{notes}</Text> : null}
+            {missing.length ? (
+              <Text style={{ color: t.danger }}>
+                No nutrition found for {missing.map((i) => i.name).join(', ')}. {missingReason()}
+              </Text>
+            ) : null}
             {mode === 'dish' && dish ? <PortionPicker dish={dish} item={items.length === 1 ? items[0] : undefined} onPick={pickSize} /> : null}
             {mode === 'dish' ? (
               <Button
