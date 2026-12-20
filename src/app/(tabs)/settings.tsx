@@ -4,9 +4,9 @@ import { Alert, KeyboardAvoidingView, Linking, Pressable, ScrollView, StyleSheet
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useTheme } from '../../components/theme';
 import { Button, Card, ScreenHeader, SectionHeader } from '../../ui';
-import { ScannerSettings } from '../../features/scanner';
+import { onDeviceAvailable } from '../../lib/ml/runner';
 import { setAppLockEnabled, useAppLock } from '../../lib/security/appLock';
-import { resetOnboarding, saveAnthropicKey, saveGoals, saveUsdaKey, useSettings } from '../../lib/settings';
+import { resetOnboarding, saveGoals, saveUsdaKey, useSettings } from '../../lib/settings';
 import { DEFAULT_GOALS, type Goals } from '../../types/log';
 
 const GOAL_FIELDS: { key: keyof Goals; label: string; unit: string }[] = [
@@ -22,13 +22,11 @@ const GOAL_FIELDS: { key: keyof Goals; label: string; unit: string }[] = [
 export default function SettingsScreen() {
   const t = useTheme();
   const s = useSettings();
-  const [anthropicKey, setAnthropicKey] = useState('');
   const [usdaKey, setUsdaKey] = useState('');
   const [goals, setGoals] = useState<Record<string, string>>({});
 
   useEffect(() => {
     if (!s.loaded) return;
-    setAnthropicKey(s.anthropicKey);
     setUsdaKey(s.usdaKey);
   }, [s.loaded]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -42,7 +40,6 @@ export default function SettingsScreen() {
 
   const saveKeys = async () => {
     try {
-      await saveAnthropicKey(anthropicKey);
       await saveUsdaKey(usdaKey);
     } catch (e) {
       Alert.alert('Not saved', e instanceof Error ? e.message : 'Could not save the keys.');
@@ -77,23 +74,18 @@ export default function SettingsScreen() {
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         <SecuritySection />
 
-        <Section title="Food scanner">
-          <ScannerSettings />
-        </Section>
-
-        <Section title="AI food recognition">
+        <Section title="Food recognition">
           <Text style={{ color: t.muted }}>
-            FoodWatch sends each meal photo to Claude to recognize the food. Paste an API key from the Anthropic Console. It stays on this
-            phone, in the keychain.
+            {onDeviceAvailable()
+              ? 'Meal photos are recognized by models built into FoodWatch. Free, works offline, and photos never leave this phone.'
+              : 'This build has no built-in food models (for example Expo Go). Install the iPhone app to recognize meal photos.'}
           </Text>
-          <Field label="Anthropic API key" value={anthropicKey} onChange={setAnthropicKey} secret placeholder="sk-ant-…" />
-          <Link label="Get a key at console.anthropic.com" url="https://console.anthropic.com/settings/keys" />
           <Text style={{ color: t.muted, marginTop: 6 }}>
             Nutrition values come from the USDA FoodData Central database. It works without a key at a low rate limit; a free key raises it.
           </Text>
           <Field label="USDA API key (optional)" value={usdaKey} onChange={setUsdaKey} secret placeholder="DEMO_KEY" />
           <Link label="Get a free USDA key" url="https://fdc.nal.usda.gov/api-key-signup" />
-          <Button title={keysSaved ? 'Saved' : 'Save keys'} icon={keysSaved ? 'checkmark' : undefined} onPress={saveKeys} style={styles.save} />
+          <Button title={keysSaved ? 'Saved' : 'Save key'} icon={keysSaved ? 'checkmark' : undefined} onPress={saveKeys} style={styles.save} />
         </Section>
 
         <Section title="Daily goals">
@@ -134,7 +126,7 @@ function SecuritySection() {
       </View>
       <Text style={{ color: t.muted }}>
         Asks for Face ID (or your passcode) when FoodWatch opens and after 30 seconds away. Your food log and goals are always stored
-        encrypted on this phone, and the app only talks to Anthropic, USDA, Open Food Facts and Hugging Face (for the food scanner download) over HTTPS.
+        encrypted on this phone, and the app only talks to USDA and Open Food Facts, over HTTPS.
       </Text>
     </Section>
   );

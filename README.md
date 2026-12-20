@@ -14,13 +14,16 @@ Built with Expo (React Native, TypeScript), so it runs on an iPhone from a Windo
    ```
 3. Scan the QR code shown in the terminal with the iPhone camera. The app opens in Expo Go. Your phone and PC need to be on the same Wi-Fi; if that doesn't work, run `npx expo start --tunnel`.
 4. On first launch a short setup asks about you (age, height, weight, activity, goal) and suggests daily calorie and macro goals. You can skip it and edit goals later in Settings.
-5. In the app, open **Settings** (or the last setup step) and paste an Anthropic API key (from https://console.anthropic.com/settings/keys). It is stored in the iPhone keychain and only used to call the Claude API from your phone.
+5. Photo recognition runs on the phone with models built into the installed app (see docs/INSTALL_IPHONE.md). Expo Go doesn't include them, so in Expo Go log meals by hand.
 
 ## How it works
 
-- **Recognition**: the photo is resized to 1280 px and sent to Claude (`claude-opus-5-5`) with a JSON schema. Claude returns each food, a portion in words and grams, a USDA search phrase, and its own per-100 g nutrient estimate. See `src/lib/analyze.ts`.
-- **Nutrition values**: each food is looked up in USDA FoodData Central (Foundation and SR Legacy data, per 100 g). If the USDA match is far from Claude's estimate (for example a raw food matched for a cooked one), Claude's estimate is used instead. Each food shows its source. See `src/lib/usda.ts`. Works with the public `DEMO_KEY`; add a free key in Settings to raise the rate limit.
-- **Review before saving**: adjust grams, rename, remove or add foods, add a note ("large bowl, brown rice") and re-analyze, then pick the meal and save.
+- **Recognition, on the phone**: free, offline, and the photo never leaves the iPhone. Two models ship inside the app (GitHub release `models-v1`, bundled by CI via `plugins/withBundledModels.js`):
+  - a fine-tuned SmolVLM-256M (llama.cpp via `llama.rn`, 4-bit, about 230 MB) lists each food with its weight in grams;
+  - an EfficientNetV2-S dish classifier (ONNX Runtime, fp16, 41 MB) gives the top-3 dish names, shown as tappable chips.
+  See `src/lib/ml/runner.ts` and `src/lib/ml/foodModels.ts`; training code and results are in `ml/` on the `ml-training-scripts` branch.
+- **Nutrition values**: each food is looked up in USDA FoodData Central (Foundation and SR Legacy data, per 100 g), falling back to the built-in food catalog. Each food shows its source. See `src/lib/usda.ts`. Works with the public `DEMO_KEY`; add a free key in Settings to raise the rate limit.
+- **Review before saving**: adjust grams, rename, remove or add foods, pick a suggested dish name, then pick the meal and save.
 - **Daily log**: calories against your goal, protein, carbs, fat, fiber, sugar and sodium, grouped by meal. Browse past days with the arrows. Tap a meal to edit or delete it.
 - **Storage**: on the phone only. Entries in AsyncStorage (one key per day), photos copied into the app's documents folder.
 
@@ -31,10 +34,10 @@ src/app/            routes (Expo Router)
   _layout.tsx       root stack; holds the splash until settings load, shows onboarding on first launch
   onboarding.tsx    first-launch setup (src/features/onboarding/)
   (tabs)/index.tsx  Today: daily totals and meals
-  (tabs)/settings.tsx  API keys and daily goals
+  (tabs)/settings.tsx  USDA key and daily goals
   add.tsx           take or choose a photo, review, save
   entry.tsx         view, edit or delete a logged meal
-src/lib/            analyze (Claude), usda, recognize (pipeline), logStore, settings
+src/lib/            ml/ (on-device models), usda, recognize (pipeline), logStore, settings
 src/ui/             design system: theme.ts (light + dark colors, spacing, type) and components
                     (Screen, Card, Button, EmptyState, LoadingState/Skeleton, ProgressRing, MacroBar,
                     SectionHeader, OptionList, Segmented, NumberField). Import from '../ui'.

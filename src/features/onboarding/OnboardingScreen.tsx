@@ -4,7 +4,7 @@ import { Image } from 'expo-image';
 import { useMemo, useState, type ComponentProps, type ReactNode } from 'react';
 import { KeyboardAvoidingView, Linking, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { completeOnboarding, saveAnthropicKey, saveGoals, saveProfile, useSettings } from '../../lib/settings';
+import { completeOnboarding, saveGoals, saveProfile, useSettings } from '../../lib/settings';
 import type { Goals } from '../../types/log';
 import { Button, Card, NumberField, OptionList, ProgressRing, Segmented, font, radius, space, useTheme } from '../../ui';
 import {
@@ -22,7 +22,7 @@ import {
   type Units,
 } from './goals';
 
-const STEPS = ['welcome', 'about', 'activity', 'goal', 'review', 'ai'] as const;
+const STEPS = ['welcome', 'about', 'activity', 'goal', 'review'] as const;
 type Step = (typeof STEPS)[number];
 
 const ACTIVITY_OPTIONS: { value: Activity; label: string; detail: string }[] = [
@@ -64,7 +64,6 @@ export default function OnboardingScreen() {
   const [goal, setGoal] = useState<GoalKind | undefined>(prev?.goal);
   const [showErrors, setShowErrors] = useState(false);
   const [kcalOverride, setKcalOverride] = useState<number | null>(null);
-  const [apiKey, setApiKey] = useState(settings.anthropicKey);
   const [saving, setSaving] = useState(false);
 
   const heightCm = units === 'metric' ? num(cm) : ftInToCm(num(ft), num(inch));
@@ -99,12 +98,11 @@ export default function OnboardingScreen() {
   const next = () => go(STEPS[Math.min(index + 1, STEPS.length - 1)]);
   const back = () => go(STEPS[Math.max(index - 1, 0)]);
 
-  const finish = async (withKey: boolean) => {
+  const finish = async () => {
     setSaving(true);
     try {
       if (profile) await saveProfile(profile);
       if (goals) await saveGoals(goals);
-      if (withKey && apiKey.trim()) await saveAnthropicKey(apiKey);
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
       await completeOnboarding(); // root layout swaps to the tabs
     } finally {
@@ -256,40 +254,10 @@ export default function OnboardingScreen() {
           </Text>
         </>
       );
-      footer = <Button title="Looks good" onPress={next} />;
+      footer = <Button title="Start tracking" onPress={finish} loading={saving} />;
       break;
     }
 
-    case 'ai':
-      body = (
-        <>
-          <Heading
-            title="Turn on photo recognition"
-            text="FoodWatch sends meal photos to Claude to recognize the food. Paste an Anthropic API key to turn it on. It's stored in the iPhone keychain."
-          />
-          <TextInput
-            value={apiKey}
-            onChangeText={setApiKey}
-            placeholder="sk-ant-…"
-            placeholderTextColor={t.faint}
-            autoCapitalize="none"
-            autoCorrect={false}
-            secureTextEntry
-            style={[styles.input, { color: t.text, backgroundColor: t.card, borderColor: t.border }]}
-            accessibilityLabel="Anthropic API key"
-          />
-          <Pressable onPress={() => Linking.openURL('https://console.anthropic.com/settings/keys')} hitSlop={8}>
-            <Text style={{ color: t.accent, fontWeight: '600', marginTop: space.md }}>Get a key at console.anthropic.com</Text>
-          </Pressable>
-        </>
-      );
-      footer = (
-        <>
-          <Button title="Start tracking" onPress={() => finish(true)} loading={saving} />
-          <Button title="I'll do this later" variant="ghost" onPress={() => finish(false)} disabled={saving} style={{ marginTop: space.xs }} />
-        </>
-      );
-      break;
   }
 
   return (
