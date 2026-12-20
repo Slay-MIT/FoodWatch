@@ -87,16 +87,41 @@ export const FOOD_CATALOG: CatalogFood[] = [
   { id: 'soy-sauce', name: 'Soy sauce', defaultUnit: 'ml', per100g: f(53, 8.1, 4.9, 0.6, 0.8), tags: ['sauce'] },
 ];
 
-/** Best catalog match for what the user typed, by name, then alias, then partial match. */
+/** Lower-case words, singular: "Scrambled Eggs" -> ["scrambled", "egg"]. */
+function words(s: string): string[] {
+  return s
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter(Boolean)
+    .map((w) => (w.length > 4 && w.endsWith('oes') ? w.slice(0, -2) : w.length > 3 && w.endsWith('s') && !w.endsWith('ss') ? w.slice(0, -1) : w));
+}
+
+/**
+ * Best catalog match for a food name: an exact name or alias first, then a name whose
+ * words all appear in the query ("scrambled eggs" -> Egg), then the other way round.
+ * Whole words only: "eggplant" must not become Egg, nor "pineapple" Apple.
+ */
 export function findCatalogFood(query: string): CatalogFood | undefined {
   const q = query.trim().toLowerCase();
   if (!q) return undefined;
-  const names = (c: CatalogFood) => [c.name.toLowerCase(), ...(c.aliases ?? [])];
-  return (
-    FOOD_CATALOG.find((c) => names(c).some((n) => n === q)) ??
-    FOOD_CATALOG.find((c) => names(c).some((n) => n.startsWith(q) || q.startsWith(n))) ??
-    FOOD_CATALOG.find((c) => names(c).some((n) => n.includes(q) || q.includes(n)))
-  );
+  const qWords = words(q);
+  if (!qWords.length) return undefined;
+  const names = (c: CatalogFood) => [c.name.toLowerCase(), ...(c.aliases ?? []).map((a) => a.toLowerCase())];
+  const exact = FOOD_CATALOG.find((c) => names(c).some((n) => n === q || words(n).join(' ') === qWords.join(' ')));
+  if (exact) return exact;
+  // The longest name contained in the query wins: "peanut butter" over "butter".
+  let best: CatalogFood | undefined;
+  let bestLen = 0;
+  for (const c of FOOD_CATALOG) {
+    for (const n of names(c)) {
+      const nWords = words(n);
+      if (nWords.length > bestLen && nWords.every((w) => qWords.includes(w))) {
+        best = c;
+        bestLen = nWords.length;
+      }
+    }
+  }
+  return best ?? FOOD_CATALOG.find((c) => names(c).some((n) => qWords.every((w) => words(n).includes(w))));
 }
 
 export function searchCatalog(query: string, limit = 8): CatalogFood[] {
@@ -110,7 +135,7 @@ export function searchCatalog(query: string, limit = 8): CatalogFood[] {
 const TAG_KEYWORDS: [RegExp, FoodTag[]][] = [
   [/\b(chicken|turkey|fish|salmon|tuna|cod|shrimp|prawn|tofu|tempeh|seitan)\b/, ['leanProtein', 'protein']],
   [/\b(beef|pork|lamb|mutton|sausage|bacon|ham)\b/, ['protein']],
-  [/\begg/, ['egg', 'protein']],
+  [/\beggs?\b/, ['egg', 'protein']],
   [/\b(yogurt|yoghurt|curd|skyr)\b/, ['yogurt', 'dairy']],
   [/\b(cheese|paneer)\b/, ['cheese', 'dairy']],
   [/\bmilk\b/, ['dairy']],
