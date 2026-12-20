@@ -1,0 +1,38 @@
+# Type check and unit tests on every pull request (and on develop), on a Linux
+# runner: about a minute, and free (Linux minutes cost 1x, macOS 10x). The iOS
+# build workflow runs the same checks again before it builds the .ipa.
+name: Checks
+
+on:
+  pull_request:
+  push:
+    branches: [develop]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+
+      # Also runs patch-package (postinstall).
+      - run: npm ci
+
+      - name: Type check
+        run: npm run typecheck
+
+      - name: Unit tests
+        run: npm test
