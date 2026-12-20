@@ -1,15 +1,16 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { Image } from 'expo-image';
 import { router, useLocalSearchParams } from 'expo-router';
-import { useEffect, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import * as Haptics from 'expo-haptics';
+import { useEffect, useRef, useState } from 'react';
+import { ActionSheetIOS, Alert, AppState, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { DaySummary } from '../../components/DaySummary';
 import { DownloadNotice, loadScannerState, useScanner } from '../../features/scanner';
 import { useTheme } from '../../components/theme';
 import { dayKey, dayLabel, longDate, shiftDay } from '../../lib/dates';
 import { grams, kcal } from '../../lib/format';
-import { dayNutrients, entryNutrients, useDayEntries } from '../../lib/logStore';
+import { dayNutrients, deleteEntry, entryNutrients, logAgain, useDayEntries } from '../../lib/logStore';
 import { useSettings } from '../../lib/settings';
 import { MEAL_LABELS, MEALS, type LogEntry } from '../../types/log';
 import { EmptyState, ScreenHeader, SkeletonCard } from '../../ui';
@@ -22,6 +23,20 @@ export default function TodayScreen() {
   useEffect(() => {
     if (params.date && /^\d{4}-\d{2}-\d{2}$/.test(params.date) && params.date <= dayKey()) setDate(params.date);
   }, [params.date]);
+  // Left open overnight, the screen moves on to the new day instead of staying on
+  // yesterday (only if it was showing today; a past day you picked stays put).
+  const shownToday = useRef(dayKey());
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (s) => {
+      if (s !== 'active') return;
+      const now = dayKey();
+      if (now !== shownToday.current) {
+        setDate((d) => (d === shownToday.current ? now : d));
+        shownToday.current = now;
+      }
+    });
+    return () => sub.remove();
+  }, []);
   const entries = useDayEntries(date);
   const { goals, loaded, anthropicKey } = useSettings();
   const totals = dayNutrients(entries ?? []);
@@ -130,12 +145,45 @@ export default function TodayScreen() {
   );
 }
 
+/** Long press on a meal: log it again or delete it, without opening it. */
+function entryActions(entry: LogEntry) {
+  const today = entry.date === dayKey();
+  const again = today ? 'Log again' : 'Log again today';
+  const run = async (choice: 'again' | 'delete') => {
+    try {
+      if (choice === 'again') await logAgain(entry);
+      else await deleteEntry(entry.date, entry.id);
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+    } catch {
+      Alert.alert('Something went wrong', 'Please try again.');
+    }
+  };
+  Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
+  if (Platform.OS === 'ios') {
+    ActionSheetIOS.showActionSheetWithOptions(
+      { title: entry.title, options: [again, 'Delete', 'Cancel'], destructiveButtonIndex: 1, cancelButtonIndex: 2 },
+      (i) => {
+        if (i === 0) void run('again');
+        if (i === 1) void run('delete');
+      },
+    );
+  } else {
+    Alert.alert(entry.title, undefined, [
+      { text: again, onPress: () => void run('again') },
+      { text: 'Delete', style: 'destructive', onPress: () => void run('delete') },
+      { text: 'Cancel', style: 'cancel' },
+    ]);
+  }
+}
+
 function EntryRow({ entry }: { entry: LogEntry }) {
   const t = useTheme();
   const n = entryNutrients(entry);
   return (
     <Pressable
       onPress={() => router.push({ pathname: '/entry', params: { date: entry.date, id: entry.id } })}
+      onLongPress={() => entryActions(entry)}
+      accessibilityHint="Opens the meal. Long press to log it again or delete it."
       style={({ pressed }) => [styles.entry, { backgroundColor: t.card, borderColor: t.border }, pressed && { opacity: 0.85 }]}
       accessibilityRole="button"
     >

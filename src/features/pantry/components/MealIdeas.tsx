@@ -1,11 +1,10 @@
-import { useFocusEffect } from 'expo-router';
-import { useCallback, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { FlatList, Pressable, Switch, Text, View } from 'react-native';
-import { getRemainingToday, logSuggestedMeal, mealTypeNow } from '../appBridge';
+import { logSuggestedMeal, mealTypeNow, useRemainingToday } from '../appBridge';
 import { consumeFromPantry, usePantry } from '../pantryStore';
 import { useMealCaps } from '../pantrySettings';
 import { suggestMeals, type MealSuggestion } from '../suggest';
-import type { MealType, NutritionFacts } from '../types';
+import type { MealType } from '../types';
 import { Chips } from './Chips';
 import { MacroRow } from './MacroRow';
 import { MealCapsEditor } from './MealCapsEditor';
@@ -23,17 +22,10 @@ export function MealIdeas() {
   const { colors, s } = usePantryStyles();
   const { items } = usePantry();
   const [mealType, setMealType] = useState<MealType>(mealTypeNow());
-  const [remaining, setRemaining] = useState<NutritionFacts | null>(null);
+  const remaining = useRemainingToday();
   const [almost, setAlmost] = useState(false);
   const caps = useMealCaps();
   const [editCaps, setEditCaps] = useState(false);
-
-  // Refresh "left today" whenever the tab comes into view, since meals get logged elsewhere.
-  useFocusEffect(
-    useCallback(() => {
-      getRemainingToday().then(setRemaining).catch(() => setRemaining(null));
-    }, []),
-  );
 
   const suggestions = useMemo(
     () =>
@@ -44,7 +36,6 @@ export function MealIdeas() {
   const onLog = async (sg: MealSuggestion, usedPantry: boolean) => {
     await logSuggestedMeal(sg.name, sg.nutrition, mealType);
     if (usedPantry) await consumeFromPantry(sg.ingredients.map((i) => ({ itemId: i.itemId, grams: i.grams })));
-    setRemaining(await getRemainingToday().catch(() => null));
   };
 
   return (

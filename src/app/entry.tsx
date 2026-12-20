@@ -1,5 +1,6 @@
 import { Image } from 'expo-image';
-import { router, useLocalSearchParams } from 'expo-router';
+import * as Haptics from 'expo-haptics';
+import { router, useLocalSearchParams, usePreventRemove } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Alert, KeyboardAvoidingView, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -7,8 +8,8 @@ import { ItemsEditor } from '../components/ItemsEditor';
 import { MealPicker } from '../components/MealPicker';
 import { TotalsLine } from '../components/TotalsLine';
 import { useTheme } from '../components/theme';
-import { dayLabel } from '../lib/dates';
-import { deleteEntry, itemNutrients, updateEntry, useDayEntries } from '../lib/logStore';
+import { dayKey, dayLabel } from '../lib/dates';
+import { deleteEntry, itemNutrients, logAgain, updateEntry, useDayEntries } from '../lib/logStore';
 import type { LogEntry } from '../types/log';
 import { sumNutrients } from '../types/nutrition';
 import { Button, ScreenHeader } from '../ui';
@@ -24,6 +25,16 @@ export default function EntryScreen() {
     if (original && !draft) setDraft(original);
   }, [original, draft]);
 
+  const dirty = !!draft && !!original && JSON.stringify(draft) !== JSON.stringify(original);
+
+  // Leaving with unsaved edits (back button or swipe) asks first instead of dropping them.
+  const allowLeave = usePreventRemove(dirty, ({ repeat }) => {
+    Alert.alert('Discard changes?', 'Your edits to this meal are not saved.', [
+      { text: 'Keep editing', style: 'cancel' },
+      { text: 'Discard', style: 'destructive', onPress: repeat },
+    ]);
+  });
+
   const back = () => (router.canGoBack() ? router.back() : router.replace('/'));
 
   if (!draft) {
@@ -37,13 +48,31 @@ export default function EntryScreen() {
     );
   }
 
-  const dirty = JSON.stringify(draft) !== JSON.stringify(original);
   const totals = sumNutrients(draft.items.map(itemNutrients));
   const time = new Date(draft.time).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
 
   const save = async () => {
-    await updateEntry(draft);
-    router.back();
+    try {
+      await updateEntry(draft);
+    } catch {
+      Alert.alert('Could not save', 'Please try again.');
+      return;
+    }
+    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+    allowLeave();
+    back();
+  };
+
+  const isToday = draft.date === dayKey();
+  const again = async () => {
+    try {
+      await logAgain(original ?? draft);
+    } catch {
+      Alert.alert('Could not log it', 'Please try again.');
+      return;
+    }
+    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+    Alert.alert(isToday ? 'Logged again' : 'Added to today', `${draft.title} is in today's log.`);
   };
 
   const remove = () =>
@@ -54,7 +83,8 @@ export default function EntryScreen() {
         style: 'destructive',
         onPress: async () => {
           await deleteEntry(draft.date, draft.id);
-          router.back();
+          allowLeave();
+          back();
         },
       },
     ]);
@@ -80,6 +110,9 @@ export default function EntryScreen() {
         <MealPicker value={draft.meal} onChange={(meal) => setDraft({ ...draft, meal })} />
         <ItemsEditor items={draft.items} onChange={(items) => setDraft({ ...draft, items })} />
         {dirty ? <Button title="Save changes" onPress={save} /> : null}
+        {!dirty ? (
+          <Button title={isToday ? 'Log again' : 'Log again today'} icon="repeat-outline" variant="secondary" onPress={again} />
+        ) : null}
         <Button title="Delete meal" icon="trash-outline" variant="danger" onPress={remove} />
       </ScrollView>
       </KeyboardAvoidingView>

@@ -135,6 +135,16 @@ export async function deleteEntry(date: string, id: string) {
   }
 }
 
+/**
+ * Log a meal again, e.g. the same breakfast as yesterday: a copy with the time set to
+ * now, on `date` (today by default). The photo is copied too, so deleting one meal
+ * never removes the other's photo.
+ */
+export async function logAgain(entry: LogEntry, date: string = dayKey()): Promise<LogEntry> {
+  const { id: _id, ...rest } = entry;
+  return addEntry({ ...rest, date, time: new Date().toISOString(), items: entry.items.map((i) => ({ ...i, id: newId() })) });
+}
+
 export function getEntry(date: string, id: string): LogEntry | undefined {
   return days.get(date)?.find((e) => e.id === id);
 }
