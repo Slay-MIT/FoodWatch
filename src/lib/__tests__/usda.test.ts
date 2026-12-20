@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
-import { plausible, searchUsda, searchUsdaList } from '../usda';
+import { clearUsdaCache, plausible, searchUsda, searchUsdaList, setUsdaCacheStore, usdaProblem } from '../usda';
 import { ZERO_NUTRIENTS } from '../../types/nutrition';
 
 type Fdc = { nutrientNumber: string; value: number };
@@ -94,4 +94,48 @@ test('plausible: within half to double of the estimate', () => {
   assert.equal(plausible(n(250), n(100)), false);
   assert.equal(plausible(n(20), n(0)), true);
   assert.equal(plausible(n(40), n(0)), false);
+});
+
+test('the last failure reason is kept: rate limit vs offline, cleared on success', async () => {
+  mockFetch(() => json({}, 429));
+  await searchUsda('problem rate', '');
+  assert.equal(usdaProblem(), 'rate-limit');
+  mockFetch(() => {
+    throw new TypeError('Network request failed');
+  });
+  await searchUsda('problem offline', '');
+  assert.equal(usdaProblem(), 'offline');
+  mockFetch(() => json({ foods: [] }));
+  await searchUsda('problem fixed', '');
+  assert.equal(usdaProblem(), null);
+});
+
+test('answers are saved to the store and come back after a restart', async () => {
+  let saved: string | null = null;
+  const store = { load: async () => saved, save: async (s: string) => void (saved = s) };
+  setUsdaCacheStore(store);
+  try {
+    mockFetch(() => json({ foods: [food(7, 'Mango', macros('208', 60))] }));
+    await searchUsda('mango persisted', '');
+    await new Promise((r) => setTimeout(r, 1100)); // the save is debounced
+    assert.ok(String(saved as string | null).includes('Mango'));
+
+    clearUsdaCache(); // like a fresh launch
+    mockFetch(() => json({}, 429));
+    assert.equal((await searchUsda('mango persisted', ''))?.fdcId, 7);
+    assert.equal(calls.length, 0);
+  } finally {
+    setUsdaCacheStore(null);
+  }
+});
+
+test('a corrupt saved cache is ignored, not trusted', async () => {
+  setUsdaCacheStore({ load: async () => JSON.stringify([['bad food', { fdcId: 'x', per100g: {} }], 'nonsense']), save: async () => {} });
+  try {
+    clearUsdaCache();
+    mockFetch(() => json({ foods: [food(8, 'Good', macros('208', 10))] }));
+    assert.equal((await searchUsda('bad food', ''))?.fdcId, 8);
+  } finally {
+    setUsdaCacheStore(null);
+  }
 });

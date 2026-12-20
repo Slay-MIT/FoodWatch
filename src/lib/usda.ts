@@ -1,5 +1,5 @@
 import { secureFetch } from './security/net';
-import { cleanText } from './security/validate';
+import { cleanText, NutrientsSchema } from './security/validate';
 import { ZERO_NUTRIENTS, type Nutrients } from '../types/nutrition';
 
 /**
@@ -50,10 +50,79 @@ function nutrientsFrom(food: FdcFood): Nutrients | null {
 
 const cache = new Map<string, UsdaMatch | null>();
 
+/*
+ * Answers are kept on the phone between launches (the app plugs in encrypted storage
+ * with setUsdaCacheStore), so a food is looked up once, not on every launch: that
+ * matters with the shared DEMO_KEY's 30 lookups an hour / 50 a day.
+ */
+export type UsdaCacheStore = { load(): Promise<string | null>; save(json: string): Promise<void> };
+const MAX_CACHED = 1000;
+let store: UsdaCacheStore | null = null;
+let loaded: Promise<void> | null = null;
+let saveTimer: ReturnType<typeof setTimeout> | null = null;
+
+export function setUsdaCacheStore(s: UsdaCacheStore | null) {
+  store = s;
+  loaded = null;
+}
+
+/** Forget every remembered answer (tests). */
+export function clearUsdaCache() {
+  cache.clear();
+  loaded = null;
+}
+
+function validMatch(m: unknown): m is UsdaMatch {
+  const o = m as UsdaMatch;
+  return !!o && typeof o.fdcId === 'number' && typeof o.description === 'string' && NutrientsSchema.safeParse(o.per100g).success;
+}
+
+function loadCache(): Promise<void> {
+  if (!store) return Promise.resolve();
+  if (!loaded) {
+    loaded = store
+      .load()
+      .then((raw) => {
+        const rows: unknown = raw ? JSON.parse(raw) : [];
+        if (!Array.isArray(rows)) return;
+        for (const r of rows) {
+          if (!Array.isArray(r) || typeof r[0] !== 'string') continue;
+          if (cache.has(r[0])) continue; // a fresher answer from this session wins
+          if (r[1] === null || validMatch(r[1])) cache.set(r[0], r[1]);
+        }
+      })
+      .catch(() => {});
+  }
+  return loaded;
+}
+
+function saveCacheSoon() {
+  if (!store) return;
+  if (saveTimer) clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => {
+    saveTimer = null;
+    const rows = [...cache].slice(-MAX_CACHED); // newest last
+    void store?.save(JSON.stringify(rows)).catch(() => {});
+  }, 1000);
+}
+
+/** Why the last USDA lookup failed, if it did: lets the app explain a missing value. */
+export type UsdaProblem = 'rate-limit' | 'offline' | null;
+let lastProblem: UsdaProblem = null;
+export function usdaProblem(): UsdaProblem {
+  return lastProblem;
+}
+
 export async function searchUsda(query: string, apiKey: string): Promise<UsdaMatch | null> {
   const q = cleanText(query, 100).toLowerCase();
   if (!q) return null;
-  if (cache.has(q)) return cache.get(q)!;
+  await loadCache();
+  if (cache.has(q)) {
+    const hit = cache.get(q)!;
+    cache.delete(q); // keep recently used answers at the end, so trimming drops old ones
+    cache.set(q, hit);
+    return hit;
+  }
 
   const params = new URLSearchParams({
     query: q,
@@ -63,7 +132,11 @@ export async function searchUsda(query: string, apiKey: string): Promise<UsdaMat
   });
   try {
     const res = await secureFetch(`${BASE}?${params}`, { timeoutMs: 10_000 });
-    if (!res.ok) return null; // don't cache failures (e.g. DEMO_KEY rate limit)
+    if (!res.ok) {
+      // Don't remember failures: the next try should ask again.
+      lastProblem = res.status === 429 ? 'rate-limit' : 'offline';
+      return null;
+    }
     const body = (await res.json()) as { foods?: FdcFood[] };
     let match: UsdaMatch | null = null;
     for (const food of body.foods ?? []) {
@@ -73,9 +146,12 @@ export async function searchUsda(query: string, apiKey: string): Promise<UsdaMat
         break;
       }
     }
+    lastProblem = null;
     cache.set(q, match);
+    saveCacheSoon();
     return match;
   } catch {
+    lastProblem = 'offline';
     return null;
   }
 }
