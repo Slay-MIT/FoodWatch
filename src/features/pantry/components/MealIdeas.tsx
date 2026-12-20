@@ -19,7 +19,7 @@ const MEALS: { value: MealType; label: string }[] = [
   { value: 'snack', label: 'Snack' },
 ];
 
-export function MealIdeas() {
+export function MealIdeas({ onAddFood }: { onAddFood?: () => void }) {
   const { colors, s } = usePantryStyles();
   const { items } = usePantry();
   const [mealType, setMealType] = useState<MealType>(mealTypeNow());
@@ -75,6 +75,11 @@ export function MealIdeas() {
               ? 'Turn on "missing one ingredient" to see what you could make with one more item.'
               : 'Meal ideas are built from what you have at home.'}
           </Text>
+          {!items.length && onAddFood && (
+            <Pressable accessibilityRole="button" onPress={onAddFood} style={[s.chip, { marginTop: 12 }]}>
+              <Text style={s.chipText}>Add pantry food</Text>
+            </Pressable>
+          )}
           {items.length > 0 && !almost && (
             <Pressable accessibilityRole="button" onPress={() => setAlmost(true)} style={[s.chip, { marginTop: 12 }]}>
               <Text style={s.chipText}>Show close matches</Text>

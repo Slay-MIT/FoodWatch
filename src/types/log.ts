@@ -6,7 +6,7 @@ export const MEAL_LABELS: Record<Meal, string> = {
   breakfast: 'Breakfast',
   lunch: 'Lunch',
   dinner: 'Dinner',
-  snack: 'Snacks',
+  snack: 'Snack',
 };
 
 /** Where the nutrition numbers for a food came from. */

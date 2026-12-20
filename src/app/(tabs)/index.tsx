@@ -66,13 +66,15 @@ export default function TodayScreen() {
         subtitle={longDate(date)}
         onTitlePress={isToday ? undefined : () => setDate(dayKey())}
         titleAccessibilityHint="Goes back to today"
+        // Places on the left, the day stepper as a pair on the right, so the arrows
+        // aren't wedged between unrelated buttons.
         left={[
           { icon: 'calendar-outline', onPress: () => router.push({ pathname: '/calendar', params: { date } }), accessibilityLabel: 'Open calendar' },
-          { icon: 'chevron-back', onPress: () => setDate(shiftDay(date, -1)), accessibilityLabel: 'Previous day' },
+          { icon: 'stats-chart-outline', onPress: () => router.push({ pathname: '/trends', params: { date } }), accessibilityLabel: 'Open trends' },
         ]}
         right={[
+          { icon: 'chevron-back', onPress: () => setDate(shiftDay(date, -1)), accessibilityLabel: 'Previous day' },
           { icon: 'chevron-forward', onPress: () => setDate(shiftDay(date, 1)), accessibilityLabel: 'Next day', disabled: isToday },
-          { icon: 'stats-chart-outline', onPress: () => router.push({ pathname: '/trends', params: { date } }), accessibilityLabel: 'Open trends' },
         ]}
       />
 
@@ -172,6 +174,7 @@ function entryActions(entry: LogEntry) {
 function EntryRow({ entry }: { entry: LogEntry }) {
   const t = useTheme();
   const n = entryNutrients(entry);
+  const itemNames = entry.items.map((i) => i.name).join(', ');
   return (
     <Pressable
       onPress={() => router.push({ pathname: '/entry', params: { date: entry.date, id: entry.id } })}
@@ -191,14 +194,19 @@ function EntryRow({ entry }: { entry: LogEntry }) {
         <Text style={{ color: t.text, fontSize: 16, fontWeight: '600' }} numberOfLines={1}>
           {entry.title}
         </Text>
-        <Text style={{ color: t.muted, fontSize: 13 }} numberOfLines={1}>
-          {entry.items.map((i) => i.name).join(', ')}
-        </Text>
+        {itemNames && itemNames !== entry.title ? (
+          <Text style={{ color: t.muted, fontSize: 13 }} numberOfLines={1}>
+            {itemNames}
+          </Text>
+        ) : null}
         <Text style={{ color: t.muted, fontSize: 13, fontVariant: ['tabular-nums'] }}>
           P {grams(n.protein)} · C {grams(n.carbs)} · F {grams(n.fat)}
         </Text>
       </View>
-      <Text style={{ color: t.text, fontWeight: '600', fontVariant: ['tabular-nums'] }}>{kcal(n.calories)}</Text>
+      <View style={{ alignItems: 'flex-end' }}>
+        <Text style={{ color: t.text, fontWeight: '600', fontVariant: ['tabular-nums'] }}>{kcal(n.calories)}</Text>
+        <Text style={{ color: t.muted, fontSize: 12 }}>kcal</Text>
+      </View>
     </Pressable>
   );
 }

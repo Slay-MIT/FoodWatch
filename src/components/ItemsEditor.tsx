@@ -95,10 +95,10 @@ function ItemRow({ item, onChange, onRemove }: { item: FoodItem; onChange: (p: P
           <Text style={{ color: t.muted }}>g</Text>
           <StepButton label="+" onPress={() => step(item.grams >= 50 ? 10 : 5)} />
         </View>
-        <Text style={{ color: t.muted, fontSize: 13, fontVariant: ['tabular-nums'] }}>
-          P {grams(n.protein)} · C {grams(n.carbs)} · F {grams(n.fat)}
-        </Text>
       </View>
+      <Text style={{ color: t.muted, fontSize: 13, fontVariant: ['tabular-nums'] }}>
+        Protein {grams(n.protein)} · Carbs {grams(n.carbs)} · Fat {grams(n.fat)}
+      </Text>
       <Pressable accessibilityRole="button" onPress={onRemove} hitSlop={8} style={{ alignSelf: 'flex-start' }}>
         <Text style={{ color: t.danger, fontSize: 13 }}>Remove</Text>
       </Pressable>

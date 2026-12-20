@@ -177,7 +177,7 @@ export default function CalendarScreen() {
         </Card>
 
         <View style={styles.stats}>
-          <Stat label="Goals met" value={`${met}/${logged.length}`} hint="logged days" />
+          <Stat label="Goals met" value={logged.length ? `${met} of ${logged.length}` : '–'} hint={logged.length ? 'logged days' : 'no days logged'} />
           <Stat label="Avg calories" value={logged.length ? kcal(avg) : '–'} hint={`goal ${kcal(goals.calories)}`} />
           <Stat label="Streak" value={`${streak}`} hint={streak === 1 ? 'day' : 'days'} />
         </View>
