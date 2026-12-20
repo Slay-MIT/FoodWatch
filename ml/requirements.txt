@@ -1,0 +1,13 @@
+﻿# Install torch/torchvision from the CUDA 13.0 index first:
+#   pip install torch==2.14.1 torchvision==0.29.1 --index-url https://download.pytorch.org/whl/cu130
+torch==2.14.1+cu130
+torchvision==0.29.1+cu130
+accelerate==1.16.0
+num2words==0.5.14
+numpy==2.4.6
+onnx==1.24.0
+onnxruntime==1.32.0
+peft==0.22.0
+pillow==13.0.0
+tensorboard==2.22.0
+transformers==5.27.1
