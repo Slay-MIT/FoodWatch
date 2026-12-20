@@ -1,8 +1,8 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import * as Haptics from 'expo-haptics';
 import { Image } from 'expo-image';
-import { useMemo, useState, type ComponentProps, type ReactNode } from 'react';
-import { KeyboardAvoidingView, Linking, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from 'react';
+import { Animated, Easing, KeyboardAvoidingView, Linking, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { completeOnboarding, saveGoals, saveProfile, useSettings } from '../../lib/settings';
 import type { Goals } from '../../types/log';
@@ -267,11 +267,7 @@ export default function OnboardingScreen() {
           <Pressable onPress={back} hitSlop={12} accessibilityLabel="Back" style={{ width: 32 }}>
             <Ionicons name="chevron-back" size={26} color={t.text} />
           </Pressable>
-          <View style={styles.dots} accessibilityLabel={`Step ${index} of ${STEPS.length - 1}`}>
-            {STEPS.slice(1).map((s, i) => (
-              <View key={s} style={[styles.dot, { backgroundColor: i < index ? t.accent : t.track }]} />
-            ))}
-          </View>
+          <StepProgress step={index} total={STEPS.length - 1} />
           <View style={{ width: 32 }} />
         </View>
       ) : null}
@@ -282,6 +278,32 @@ export default function OnboardingScreen() {
         <View style={styles.footer}>{footer}</View>
       </KeyboardAvoidingView>
     </SafeAreaView>
+  );
+}
+
+/** "Step 2 of 4" over a bar that fills smoothly as you move through setup. */
+function StepProgress({ step, total }: { step: number; total: number }) {
+  const t = useTheme();
+  const fill = useRef(new Animated.Value(step / total)).current;
+  useEffect(() => {
+    Animated.timing(fill, { toValue: step / total, duration: 280, easing: Easing.out(Easing.cubic), useNativeDriver: false }).start();
+  }, [fill, step, total]);
+  return (
+    <View
+      style={styles.progress}
+      accessibilityRole="progressbar"
+      accessibilityLabel={`Step ${step} of ${total}`}
+      accessibilityValue={{ min: 0, max: total, now: step }}
+    >
+      <Text style={[font.footnote, { color: t.muted, fontWeight: '600', fontVariant: ['tabular-nums'] }]}>
+        Step {step} of {total}
+      </Text>
+      <View style={[styles.track, { backgroundColor: t.track }]}>
+        <Animated.View
+          style={[styles.fill, { backgroundColor: t.accent, width: fill.interpolate({ inputRange: [0, 1], outputRange: ['0%', '100%'] }) }]}
+        />
+      </View>
+    </View>
   );
 }
 
@@ -342,8 +364,9 @@ function RoundButton({ icon, label, onPress }: { icon: 'add' | 'remove'; label: 
 
 const styles = StyleSheet.create({
   topBar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: space.lg, paddingVertical: space.sm },
-  dots: { flexDirection: 'row', gap: 6 },
-  dot: { width: 28, height: 4, borderRadius: 2 },
+  progress: { flex: 1, alignItems: 'center', gap: 6, marginHorizontal: space.md },
+  track: { alignSelf: 'stretch', height: 4, borderRadius: 2, overflow: 'hidden' },
+  fill: { height: '100%', borderRadius: 2 },
   content: { padding: space.xl, paddingTop: space.lg, flexGrow: 1 },
   footer: { paddingHorizontal: space.xl, paddingBottom: space.md, paddingTop: space.sm },
   hero: { width: 112, height: 112, borderRadius: 26 },
