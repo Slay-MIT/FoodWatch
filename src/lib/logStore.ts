@@ -1,10 +1,10 @@
 import { Directory, File, Paths } from 'expo-file-system';
-import { useSyncExternalStore } from 'react';
+import { useCallback, useRef, useSyncExternalStore } from 'react';
 import type { FoodItem, LogEntry, Meal } from '../types/log';
 import { scaleNutrients, sumNutrients, ZERO_NUTRIENTS, type Nutrients, type NutritionFacts } from '../types/nutrition';
 import { dayKey, mealForTime } from './dates';
 import { newId } from './id';
-import { getSecureItem, setSecureItem } from './security/secureStorage';
+import { getSecureItems, setSecureItem } from './security/secureStorage';
 import { parseDay } from './security/validate';
 
 /**
@@ -16,35 +16,76 @@ const PREFIX = 'foodwatch.log.';
 
 const days = new Map<string, LogEntry[]>();
 const listeners = new Set<() => void>();
-let version = 0;
 
 function emit() {
-  version++;
   listeners.forEach((l) => l());
 }
 
+function subscribe(l: () => void) {
+  listeners.add(l);
+  return () => {
+    listeners.delete(l);
+  };
+}
+
+/*
+ * Reads are batched: every day asked for in the same tick (a calendar month is
+ * ~90 days) is fetched with one storage call and published with one update, so
+ * screens re-render once instead of once per day.
+ */
 const pending = new Map<string, Promise<LogEntry[]>>();
+const waiting = new Map<string, { resolve: (e: LogEntry[]) => void; reject: (e: unknown) => void }>();
+let queue: string[] = [];
+
+function parseStored(date: string, raw: string | null): LogEntry[] {
+  if (!raw) return [];
+  try {
+    return parseDay(raw);
+  } catch (e) {
+    // Unreadable day: show it as empty instead of a skeleton that never ends.
+    console.warn(`Could not read the log for ${date}`, e);
+    return [];
+  }
+}
+
+async function flush() {
+  const batch = queue;
+  queue = [];
+  const waits = batch.map((d) => [d, waiting.get(d)!] as const);
+  batch.forEach((d) => waiting.delete(d));
+  try {
+    const raws = await getSecureItems(batch.map((d) => PREFIX + d));
+    batch.forEach((d, i) => {
+      if (!days.has(d)) days.set(d, parseStored(d, raws[i]));
+    });
+    emit();
+    waits.forEach(([d, w]) => w.resolve(days.get(d)!));
+  } catch (e) {
+    waits.forEach(([, w]) => w.reject(e));
+  } finally {
+    batch.forEach((d) => pending.delete(d));
+  }
+}
 
 function loadDay(date: string): Promise<LogEntry[]> {
   const cached = days.get(date);
   if (cached) return Promise.resolve(cached);
-  // One read per day even when many screens ask at once (e.g. the calendar).
   let p = pending.get(date);
   if (!p) {
-    p = (async () => {
-      try {
-        const raw = await getSecureItem(PREFIX + date);
-        const entries: LogEntry[] = raw ? parseDay(raw) : [];
-        if (!days.has(date)) days.set(date, entries);
-        emit();
-        return days.get(date)!;
-      } finally {
-        pending.delete(date);
-      }
-    })();
+    p = new Promise<LogEntry[]>((resolve, reject) => waiting.set(date, { resolve, reject }));
     pending.set(date, p);
+    queue.push(date);
+    if (queue.length === 1) void Promise.resolve().then(flush);
   }
   return p;
+}
+
+/** Start reading a day before any screen needs it, e.g. today while the splash screen is up. */
+export function preloadDay(date: string): Promise<void> {
+  return loadDay(date).then(
+    () => {},
+    () => {},
+  );
 }
 
 async function persist(date: string) {
@@ -98,34 +139,32 @@ export function getEntry(date: string, id: string): LogEntry | undefined {
   return days.get(date)?.find((e) => e.id === id);
 }
 
-/** Entries for a day; loads them from storage the first time. */
+/** Entries for a day; loads them from storage the first time. Re-renders only when that day changes. */
 export function useDayEntries(date: string): LogEntry[] | undefined {
-  useSyncExternalStore(
-    (l) => {
-      listeners.add(l);
-      return () => listeners.delete(l);
-    },
-    () => version,
-  );
-  const entries = days.get(date);
-  if (!entries) void loadDay(date);
+  const entries = useSyncExternalStore(subscribe, () => days.get(date));
+  if (!entries) void loadDay(date).catch(() => {});
   return entries;
 }
 
-/** Entries for several days at once (undefined until a day is loaded), e.g. a calendar month. */
+/**
+ * Entries for several days at once (undefined until a day is loaded), e.g. a calendar month.
+ * The returned array keeps its identity until one of these days changes, so loading or
+ * editing other days doesn't re-render the screen.
+ */
 export function useDaysEntries(dates: string[]): (LogEntry[] | undefined)[] {
-  useSyncExternalStore(
-    (l) => {
-      listeners.add(l);
-      return () => listeners.delete(l);
-    },
-    () => version,
-  );
-  return dates.map((d) => {
-    const entries = days.get(d);
-    if (!entries) void loadDay(d).catch(() => {});
-    return entries;
+  const last = useRef<(LogEntry[] | undefined)[]>([]);
+  const getSnapshot = useCallback(() => {
+    const next = dates.map((d) => days.get(d));
+    const prev = last.current;
+    if (prev.length === next.length && next.every((e, i) => e === prev[i])) return prev;
+    last.current = next;
+    return next;
+  }, [dates]);
+  const out = useSyncExternalStore(subscribe, getSnapshot);
+  out.forEach((e, i) => {
+    if (!e) void loadDay(dates[i]).catch(() => {});
   });
+  return out;
 }
 
 export function itemNutrients(item: FoodItem): Nutrients {

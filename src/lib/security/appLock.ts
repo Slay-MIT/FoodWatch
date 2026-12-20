@@ -19,9 +19,29 @@ function set(next: Partial<LockState>) {
   listeners.forEach((l) => l());
 }
 
-export async function initAppLock() {
-  const enabled = (await SecureStore.getItemAsync(ENABLED_KEY, KEYCHAIN)) === '1';
-  set({ ready: true, enabled, locked: enabled });
+let initing: Promise<void> | null = null;
+
+/**
+ * Reads the on/off choice once (safe to call from several places). If the keychain
+ * can't be read after a few tries, it fails closed: locked, with the Unlock button,
+ * instead of a blank screen forever.
+ */
+export function initAppLock(): Promise<void> {
+  if (!initing) {
+    initing = (async () => {
+      for (let attempt = 0; attempt < 3; attempt++) {
+        try {
+          const enabled = (await SecureStore.getItemAsync(ENABLED_KEY, KEYCHAIN)) === '1';
+          set({ ready: true, enabled, locked: enabled });
+          return;
+        } catch {
+          await new Promise((r) => setTimeout(r, 300));
+        }
+      }
+      set({ ready: true, enabled: true, locked: true });
+    })();
+  }
+  return initing;
 }
 
 export async function canUseBiometrics(): Promise<boolean> {
