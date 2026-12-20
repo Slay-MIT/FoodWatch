@@ -60,7 +60,7 @@ jobs:
       - name: Select Xcode
         run: sudo xcode-select -s "$XCODE_APP"
 
-      # The on-device food models (about 270 MB) live in a GitHub release, not
+      # The on-device food models (about 230 MB) live in a GitHub release, not
       # in git. Download them and check each file's sha256 against the
       # manifest committed in src/lib/ml/foodModels.ts, so a changed release
       # file can never slip into a build. plugins/withBundledModels.js then
@@ -72,9 +72,7 @@ jobs:
           mkdir -p assets/models
           gh release download models-v1 --dir assets/models --clobber \
             --pattern 'foodwatch-vlm-q4_k_m.gguf' \
-            --pattern 'mmproj-foodwatch-vlm-q8_0.gguf' \
-            --pattern 'dish_classifier_fp16.onnx' \
-            --pattern 'classes.json'
+            --pattern 'mmproj-foodwatch-vlm-q8_0.gguf'
           node -e '
             const fs = require("fs"), crypto = require("crypto");
             const src = fs.readFileSync("src/lib/ml/foodModels.ts", "utf8");
@@ -85,7 +83,7 @@ jobs:
               if (got !== sha) { console.error(`sha256 mismatch for ${name}: ${got}`); process.exit(1); }
               console.log(`ok ${name}`); n++;
             }
-            if (n !== 4) { console.error(`expected 4 model files in the manifest, found ${n}`); process.exit(1); }
+            if (n !== 2) { console.error(`expected 2 model files in the manifest, found ${n}`); process.exit(1); }
           '
 
       # ios/ is generated from app.json and the config plugins, not committed.

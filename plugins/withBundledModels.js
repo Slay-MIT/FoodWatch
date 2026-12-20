@@ -1,6 +1,6 @@
 // Bundles the on-device food models into the iOS app.
 //
-// The model files (about 270 MB) are not in git. CI downloads them from the
+// The model files (about 230 MB) are not in git. CI downloads them from the
 // GitHub release `models-v1` into assets/models/ (checking each sha256) before
 // `expo prebuild`; this plugin then copies them into the generated iOS project
 // and adds them to the app target's "Copy Bundle Resources", so they end up in
@@ -13,12 +13,7 @@ const fs = require('fs');
 const path = require('path');
 const { IOSConfig, withXcodeProject } = require('expo/config-plugins');
 
-const FILES = [
-  'foodwatch-vlm-q4_k_m.gguf',
-  'mmproj-foodwatch-vlm-q8_0.gguf',
-  'dish_classifier_fp16.onnx',
-  'classes.json',
-];
+const FILES = ['foodwatch-vlm-q4_k_m.gguf', 'mmproj-foodwatch-vlm-q8_0.gguf'];
 
 function withBundledModels(config, { source = 'assets/models' } = {}) {
   return withXcodeProject(config, (cfg) => {

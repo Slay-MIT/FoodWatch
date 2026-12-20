@@ -18,9 +18,9 @@ Built with Expo (React Native, TypeScript), so it runs on an iPhone from a Windo
 
 ## How it works
 
-- **Recognition, on the phone**: free, offline, and the photo never leaves the iPhone. Two models ship inside the app (GitHub release `models-v1`, bundled by CI via `plugins/withBundledModels.js`):
+- **Recognition, on the phone**: free, offline, and the photo never leaves the iPhone. The models ship inside the app (GitHub release `models-v1`, bundled by CI via `plugins/withBundledModels.js`):
   - a fine-tuned SmolVLM-256M (llama.cpp via `llama.rn`, 4-bit, about 230 MB) lists each food with its weight in grams;
-  - an EfficientNetV2-S dish classifier (ONNX Runtime, fp16, 41 MB) gives the top-3 dish names, shown as tappable chips.
+  - a dish classifier (EfficientNetV2-S, top-3 dish names as tappable chips) is coming back as a Core ML model; until then the VLM names the dish. ONNX Runtime's iOS package can't currently be downloaded (its download host serves the wrong TLS certificate).
   See `src/lib/ml/runner.ts` and `src/lib/ml/foodModels.ts`; training code and results are in `ml/` on the `ml-training-scripts` branch.
 - **Nutrition values**: each food is looked up in USDA FoodData Central (Foundation and SR Legacy data, per 100 g), falling back to the built-in food catalog. Each food shows its source. See `src/lib/usda.ts`. Works with the public `DEMO_KEY`; add a free key in Settings to raise the rate limit.
 - **Review before saving**: adjust grams, rename, remove or add foods, pick a suggested dish name, then pick the meal and save.

@@ -9,11 +9,20 @@
 
 export const MODELS_RELEASE = 'models-v1';
 
+/** Files bundled into the iPhone app. CI checks each download against these hashes. */
 export const MODEL_FILES = {
   vlm: { name: 'foodwatch-vlm-q4_k_m.gguf', bytes: 125_056_832, sha256: '6713037433a985dc27c6e591ca0f4714b93c6cfb69a9fa684f6d4e0745a59571' },
   mmproj: { name: 'mmproj-foodwatch-vlm-q8_0.gguf', bytes: 103_768_640, sha256: 'c85eab405cef0b023b7ce3af66fe6873cca6bb37a85e50d43bbec144b6871c89' },
-  classifier: { name: 'dish_classifier_fp16.onnx', bytes: 40_667_446, sha256: '9a0d2c6df41bedd57c3abd088f7e628b35f05771b712e7c49b3c931988386dcd' },
-  classes: { name: 'classes.json', bytes: 1_487, sha256: '5fe131d62e5615a9f1a70631976a59b93a7c0951af14dc835ee2573aaa4b95f7' },
+} as const;
+
+/**
+ * The dish classifier in the release (not bundled yet; it returns as Core ML).
+ * Kept here with its preprocessing so the PC test harness and the coming
+ * Core ML version share one definition.
+ */
+export const CLASSIFIER_FILES = {
+  onnx: 'dish_classifier_fp16.onnx',
+  classes: 'classes.json',
 } as const;
 
 /** Dish classifier (EfficientNetV2-S, Food-101): RGB, short side 329, center crop 288, ImageNet normalization. */

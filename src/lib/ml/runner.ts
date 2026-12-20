@@ -2,13 +2,9 @@ import { File, Paths } from 'expo-file-system';
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import { isTextRecognitionAvailable, recognizeLines } from '../../../modules/text-recognizer';
 import {
-  centerCropPlan,
-  CLASSIFIER,
   MODEL_FILES,
   mergeAnalysis,
   parseVlmItems,
-  rgbaToNchw,
-  topK,
   VLM_IMAGE_EDGE,
   VLM_MAX_TOKENS,
   VLM_PROMPTS,
@@ -53,7 +49,6 @@ export function onDeviceAvailable(): boolean {
 }
 
 type LlamaModule = typeof import('llama.rn');
-type OrtModule = typeof import('onnxruntime-react-native');
 
 let llamaMod: LlamaModule | null | undefined;
 function loadLlama(): LlamaModule | null {
@@ -66,19 +61,6 @@ function loadLlama(): LlamaModule | null {
     }
   }
   return llamaMod;
-}
-
-let ortMod: OrtModule | null | undefined;
-function loadOrt(): OrtModule | null {
-  if (ortMod === undefined) {
-    try {
-      // eslint-disable-next-line @typescript-eslint/no-require-imports
-      ortMod = require('onnxruntime-react-native') as OrtModule;
-    } catch {
-      ortMod = null;
-    }
-  }
-  return ortMod;
 }
 
 type LlamaContext = Awaited<ReturnType<LlamaModule['initLlama']>>;
@@ -107,27 +89,6 @@ function getVlm(): Promise<LlamaContext> {
   return vlm;
 }
 
-type Session = Awaited<ReturnType<OrtModule['InferenceSession']['create']>>;
-let classifier: Promise<{ session: Session; labels: string[] }> | null = null;
-
-function getClassifier(): Promise<{ session: Session; labels: string[] }> | null {
-  const ort = loadOrt();
-  const model = bundledPath(MODEL_FILES.classifier.name);
-  const labelsPath = bundledPath(MODEL_FILES.classes.name);
-  if (!ort || !model || !labelsPath) return null;
-  if (!classifier) {
-    classifier = (async () => {
-      const labels = JSON.parse(await new File(Paths.bundle, MODEL_FILES.classes.name).text()) as string[];
-      const session = await ort.InferenceSession.create(model);
-      return { session, labels };
-    })();
-    classifier.catch(() => {
-      classifier = null;
-    });
-  }
-  return classifier;
-}
-
 export class OnDeviceUnavailableError extends Error {
   constructor() {
     super('On-device food recognition is only in the installed iPhone app, not in Expo Go.');
@@ -145,30 +106,14 @@ async function vlmPhoto(imageUri: string): Promise<string> {
   return out.uri;
 }
 
-/** Classifier input: short side 329, center crop 288, as a decoded RGBA buffer. */
-async function classifierPixels(imageUri: string): Promise<Uint8Array> {
-  const ctx = ImageManipulator.manipulate(imageUri);
-  const img = await ctx.renderAsync();
-  const plan = centerCropPlan(img.width, img.height);
-  ctx.resize(plan.resize).crop(plan.crop);
-  // Best-quality JPEG: the round trip barely changes pixels, and jpeg-js (pure JS) can decode it.
-  const saved = await (await ctx.renderAsync()).saveAsync({ format: SaveFormat.JPEG, compress: 1 });
-  const { decode } = await import('jpeg-js');
-  const raw = decode(await new File(saved.uri).bytes(), { useTArray: true, formatAsRGBA: true });
-  if (raw.width !== CLASSIFIER.size || raw.height !== CLASSIFIER.size) throw new Error('Unexpected crop size.');
-  return raw.data;
-}
-
-/** Top-3 dish guesses from the classifier. Empty when this build has no classifier. */
-export async function classifyDish(imageUri: string): Promise<DishGuess[]> {
-  const c = getClassifier();
-  if (!c) return [];
-  const { session, labels } = await c;
-  const ort = loadOrt()!;
-  const data = rgbaToNchw(await classifierPixels(imageUri));
-  const input = new ort.Tensor('float32', data, [1, 3, CLASSIFIER.size, CLASSIFIER.size]);
-  const out = await session.run({ [CLASSIFIER.input]: input });
-  return topK(out[CLASSIFIER.output].data as Float32Array, labels, 3);
+/**
+ * Top-3 dish guesses from the dish classifier. The classifier is not in the
+ * iPhone build yet: ONNX Runtime's iOS package can't be downloaded at the
+ * moment (download.onnxruntime.ai serves the wrong TLS certificate), so it is
+ * coming back as a Core ML model. Until then the VLM names the dish.
+ */
+export async function classifyDish(_imageUri: string): Promise<DishGuess[]> {
+  return [];
 }
 
 async function askVlm(photoUri: string, prompt: string, maxTokens: number): Promise<string> {
@@ -198,7 +143,7 @@ async function askVlm(photoUri: string, prompt: string, maxTokens: number): Prom
 export async function analyzeMealOnDevice(imageUri: string): Promise<OnDeviceAnalysis> {
   const photo = await vlmPhoto(imageUri);
   // The classifier is cheap; run it alongside the VLM. If it fails, carry on without it.
-  const dishesP = classifyDish(imageUri).catch(() => [] as DishGuess[]);
+  const dishesP = classifyDish(imageUri).catch((): DishGuess[] => []);
   const text = await askVlm(photo, VLM_PROMPTS.items, VLM_MAX_TOKENS.items);
   let dishes = await dishesP;
   if (!dishes.length) {

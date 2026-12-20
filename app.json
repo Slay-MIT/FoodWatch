@@ -69,7 +69,6 @@
           "enableOpenCLAndHexagon": false
         }
       ],
-      "onnxruntime-react-native",
       "./plugins/withBundledModels"
     ],
     "experiments": {
