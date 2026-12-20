@@ -72,10 +72,20 @@ function repairNutrients(n: unknown): unknown {
   return out;
 }
 
+const KNOWN_SOURCES = new Set(['usda', 'ai', 'katori', 'manual']);
+const CONFIDENCE = new Set(['low', 'medium', 'high']);
+const MEALS = new Set(['breakfast', 'lunch', 'dinner', 'snack']);
+
 function repairItem(it: unknown): unknown {
   if (!isObj(it)) return it;
   const badGrams = !(typeof it.grams === 'number' && Number.isFinite(it.grams));
-  const source = isObj(it.source) && it.source.kind === 'usda' ? { ...it.source, description: cut(it.source.description, 300) } : it.source;
+  const source = !isObj(it.source)
+    ? { kind: 'ai' }
+    : it.source.kind === 'usda'
+      ? { ...it.source, description: cut(it.source.description, 300) }
+      : KNOWN_SOURCES.has(String(it.source.kind))
+        ? it.source
+        : { kind: 'ai' }; // a source this version doesn't know: keep the numbers, call it an estimate
   return {
     ...it,
     name: cut(it.name, 200),
@@ -84,7 +94,7 @@ function repairItem(it: unknown): unknown {
     per100g: repairNutrients(it.per100g),
     source,
     // A lost amount is shown as 0 g and flagged, rather than dropping the whole meal.
-    confidence: badGrams ? 'low' : it.confidence,
+    confidence: badGrams || !CONFIDENCE.has(String(it.confidence)) ? 'low' : it.confidence,
   };
 }
 
@@ -94,11 +104,16 @@ function repairItem(it: unknown): unknown {
  */
 function repairEntry(e: unknown): unknown {
   if (!isObj(e)) return e;
-  return {
+  const out: Record<string, unknown> = {
     ...e,
     title: cut(e.title, 200),
+    meal: MEALS.has(String(e.meal)) ? e.meal : 'snack',
     items: Array.isArray(e.items) ? e.items.slice(0, 100).map(repairItem) : e.items,
   };
+  // A photo path that isn't a local file is dropped; the meal itself is kept.
+  const photo = e.photoUri;
+  if (photo !== undefined && !(typeof photo === 'string' && photo.startsWith('file://') && photo.length <= 2048)) delete out.photoUri;
+  return out;
 }
 
 /**
