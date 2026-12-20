@@ -1,0 +1,917 @@
+{
+ "apple_pie": {
+  "serving": "1 slice",
+  "grams": 125,
+  "source": "curated",
+  "usda": "apple pie"
+ },
+ "baby_back_ribs": {
+  "serving": "half rack",
+  "grams": 300,
+  "source": "curated",
+  "usda": "pork ribs cooked"
+ },
+ "baklava": {
+  "serving": "2 pieces",
+  "grams": 60,
+  "source": "curated",
+  "usda": "baklava"
+ },
+ "beef_carpaccio": {
+  "serving": "1 plate",
+  "grams": 100,
+  "source": "curated",
+  "usda": "beef raw"
+ },
+ "beef_tartare": {
+  "serving": "1 plate",
+  "grams": 150,
+  "source": "curated",
+  "usda": "beef raw ground"
+ },
+ "beet_salad": {
+  "serving": "1 bowl",
+  "grams": 180,
+  "source": "curated",
+  "usda": "beet salad"
+ },
+ "beignets": {
+  "serving": "3 pieces",
+  "grams": 90,
+  "source": "curated",
+  "usda": "beignet"
+ },
+ "bibimbap": {
+  "serving": "1 bowl",
+  "grams": 450,
+  "source": "curated",
+  "usda": "bibimbap"
+ },
+ "bread_pudding": {
+  "serving": "1 bowl",
+  "grams": 150,
+  "source": "curated",
+  "usda": "bread pudding"
+ },
+ "breakfast_burrito": {
+  "serving": "1 burrito",
+  "grams": 250,
+  "source": "curated",
+  "usda": "breakfast burrito"
+ },
+ "bruschetta": {
+  "serving": "3 pieces",
+  "grams": 120,
+  "source": "curated",
+  "usda": "bruschetta"
+ },
+ "caesar_salad": {
+  "serving": "1 bowl",
+  "grams": 200,
+  "source": "curated",
+  "usda": "caesar salad"
+ },
+ "cannoli": {
+  "serving": "2 pieces",
+  "grams": 120,
+  "source": "curated",
+  "usda": "cannoli"
+ },
+ "caprese_salad": {
+  "serving": "1 plate",
+  "grams": 200,
+  "source": "curated",
+  "usda": "caprese salad"
+ },
+ "carrot_cake": {
+  "serving": "1 slice",
+  "grams": 130,
+  "source": "curated",
+  "usda": "carrot cake"
+ },
+ "ceviche": {
+  "serving": "1 bowl",
+  "grams": 200,
+  "source": "curated",
+  "usda": "ceviche"
+ },
+ "cheese_plate": {
+  "serving": "1 plate",
+  "grams": 100,
+  "source": "curated",
+  "usda": "cheese"
+ },
+ "cheesecake": {
+  "serving": "1 slice",
+  "grams": 125,
+  "source": "curated",
+  "usda": "cheesecake"
+ },
+ "chicken_curry": {
+  "serving": "1 katori (150 g)",
+  "grams": 150,
+  "per100g": {
+   "calories": 113.0,
+   "protein": 9.8,
+   "carbs": 3.0,
+   "fat": 6.9
+  },
+  "source": "katori",
+  "katori": "Chicken curry",
+  "usda": "chicken curry"
+ },
+ "chicken_quesadilla": {
+  "serving": "1 quesadilla",
+  "grams": 250,
+  "source": "curated",
+  "usda": "chicken quesadilla"
+ },
+ "chicken_wings": {
+  "serving": "6 wings",
+  "grams": 200,
+  "source": "curated",
+  "usda": "chicken wings"
+ },
+ "chocolate_cake": {
+  "serving": "1 slice",
+  "grams": 110,
+  "source": "curated",
+  "usda": "chocolate cake"
+ },
+ "chocolate_mousse": {
+  "serving": "1 cup",
+  "grams": 120,
+  "source": "curated",
+  "usda": "chocolate mousse"
+ },
+ "churros": {
+  "serving": "3 churros",
+  "grams": 90,
+  "source": "curated",
+  "usda": "churros"
+ },
+ "clam_chowder": {
+  "serving": "1 bowl",
+  "grams": 250,
+  "source": "curated",
+  "usda": "clam chowder"
+ },
+ "club_sandwich": {
+  "serving": "1 sandwich",
+  "grams": 250,
+  "source": "curated",
+  "usda": "club sandwich"
+ },
+ "crab_cakes": {
+  "serving": "2 cakes",
+  "grams": 150,
+  "source": "curated",
+  "usda": "crab cake"
+ },
+ "creme_brulee": {
+  "serving": "1 ramekin",
+  "grams": 120,
+  "source": "curated",
+  "usda": "creme brulee"
+ },
+ "croque_madame": {
+  "serving": "1 sandwich",
+  "grams": 250,
+  "source": "curated",
+  "usda": "ham and cheese sandwich"
+ },
+ "cup_cakes": {
+  "serving": "1 cupcake",
+  "grams": 70,
+  "source": "curated",
+  "usda": "cupcake"
+ },
+ "deviled_eggs": {
+  "serving": "4 halves",
+  "grams": 120,
+  "source": "curated",
+  "usda": "deviled eggs"
+ },
+ "donuts": {
+  "serving": "1 donut",
+  "grams": 70,
+  "source": "curated",
+  "usda": "doughnut"
+ },
+ "dumplings": {
+  "serving": "6 dumplings",
+  "grams": 150,
+  "source": "curated",
+  "usda": "dumplings"
+ },
+ "edamame": {
+  "serving": "1 bowl",
+  "grams": 120,
+  "source": "curated",
+  "usda": "edamame"
+ },
+ "eggs_benedict": {
+  "serving": "2 halves",
+  "grams": 300,
+  "source": "curated",
+  "usda": "eggs benedict"
+ },
+ "escargots": {
+  "serving": "6 snails",
+  "grams": 100,
+  "source": "curated",
+  "usda": "snails"
+ },
+ "falafel": {
+  "serving": "4 pieces",
+  "grams": 100,
+  "source": "curated",
+  "usda": "falafel"
+ },
+ "filet_mignon": {
+  "serving": "1 steak",
+  "grams": 200,
+  "source": "curated",
+  "usda": "beef tenderloin steak cooked"
+ },
+ "fish_and_chips": {
+  "serving": "1 plate",
+  "grams": 400,
+  "source": "curated",
+  "usda": "fish and chips"
+ },
+ "foie_gras": {
+  "serving": "1 slice",
+  "grams": 60,
+  "source": "curated",
+  "usda": "foie gras"
+ },
+ "french_fries": {
+  "serving": "1 medium serving",
+  "grams": 120,
+  "source": "curated",
+  "usda": "french fries"
+ },
+ "french_onion_soup": {
+  "serving": "1 bowl",
+  "grams": 300,
+  "source": "curated",
+  "usda": "french onion soup"
+ },
+ "french_toast": {
+  "serving": "2 slices",
+  "grams": 150,
+  "source": "curated",
+  "usda": "french toast"
+ },
+ "fried_calamari": {
+  "serving": "1 plate",
+  "grams": 150,
+  "source": "curated",
+  "usda": "fried calamari"
+ },
+ "fried_rice": {
+  "serving": "1 plate",
+  "grams": 300,
+  "source": "curated",
+  "usda": "fried rice"
+ },
+ "frozen_yogurt": {
+  "serving": "1 cup",
+  "grams": 150,
+  "source": "curated",
+  "usda": "frozen yogurt"
+ },
+ "garlic_bread": {
+  "serving": "2 slices",
+  "grams": 80,
+  "source": "curated",
+  "usda": "garlic bread"
+ },
+ "gnocchi": {
+  "serving": "1 plate",
+  "grams": 250,
+  "source": "curated",
+  "usda": "gnocchi"
+ },
+ "greek_salad": {
+  "serving": "1 bowl",
+  "grams": 250,
+  "source": "curated",
+  "usda": "greek salad"
+ },
+ "grilled_cheese_sandwich": {
+  "serving": "1 sandwich",
+  "grams": 150,
+  "source": "curated",
+  "usda": "grilled cheese sandwich"
+ },
+ "grilled_salmon": {
+  "serving": "1 fillet",
+  "grams": 170,
+  "source": "curated",
+  "usda": "salmon cooked"
+ },
+ "guacamole": {
+  "serving": "1/2 cup",
+  "grams": 120,
+  "source": "curated",
+  "usda": "guacamole"
+ },
+ "gyoza": {
+  "serving": "6 pieces",
+  "grams": 150,
+  "source": "curated",
+  "usda": "potsticker"
+ },
+ "hamburger": {
+  "serving": "1 burger",
+  "grams": 220,
+  "source": "curated",
+  "usda": "hamburger"
+ },
+ "hot_and_sour_soup": {
+  "serving": "1 bowl",
+  "grams": 250,
+  "source": "curated",
+  "usda": "hot and sour soup"
+ },
+ "hot_dog": {
+  "serving": "1 hot dog in bun",
+  "grams": 100,
+  "source": "curated",
+  "usda": "hot dog with bun"
+ },
+ "huevos_rancheros": {
+  "serving": "1 plate",
+  "grams": 300,
+  "source": "curated",
+  "usda": "huevos rancheros"
+ },
+ "hummus": {
+  "serving": "1/4 cup",
+  "grams": 60,
+  "source": "curated",
+  "usda": "hummus"
+ },
+ "ice_cream": {
+  "serving": "2 scoops",
+  "grams": 130,
+  "source": "curated",
+  "usda": "ice cream"
+ },
+ "lasagna": {
+  "serving": "1 piece",
+  "grams": 300,
+  "source": "curated",
+  "usda": "lasagna"
+ },
+ "lobster_bisque": {
+  "serving": "1 bowl",
+  "grams": 250,
+  "source": "curated",
+  "usda": "lobster bisque"
+ },
+ "lobster_roll_sandwich": {
+  "serving": "1 roll",
+  "grams": 200,
+  "source": "curated",
+  "usda": "lobster roll"
+ },
+ "macaroni_and_cheese": {
+  "serving": "1 bowl",
+  "grams": 250,
+  "source": "curated",
+  "usda": "macaroni and cheese"
+ },
+ "macarons": {
+  "serving": "3 macarons",
+  "grams": 45,
+  "source": "curated",
+  "usda": "macaron"
+ },
+ "miso_soup": {
+  "serving": "1 bowl",
+  "grams": 250,
+  "source": "curated",
+  "usda": "miso soup"
+ },
+ "mussels": {
+  "serving": "1 bowl",
+  "grams": 300,
+  "source": "curated",
+  "usda": "mussels cooked"
+ },
+ "nachos": {
+  "serving": "1 plate",
+  "grams": 250,
+  "source": "curated",
+  "usda": "nachos"
+ },
+ "omelette": {
+  "serving": "2-egg omelette",
+  "grams": 150,
+  "source": "curated",
+  "usda": "omelet"
+ },
+ "onion_rings": {
+  "serving": "1 serving",
+  "grams": 120,
+  "source": "curated",
+  "usda": "onion rings"
+ },
+ "oysters": {
+  "serving": "6 oysters",
+  "grams": 90,
+  "source": "curated",
+  "usda": "oysters raw"
+ },
+ "pad_thai": {
+  "serving": "1 plate",
+  "grams": 350,
+  "source": "curated",
+  "usda": "pad thai"
+ },
+ "paella": {
+  "serving": "1 plate",
+  "grams": 350,
+  "source": "curated",
+  "usda": "paella"
+ },
+ "pancakes": {
+  "serving": "3 pancakes",
+  "grams": 180,
+  "source": "curated",
+  "usda": "pancakes"
+ },
+ "panna_cotta": {
+  "serving": "1 cup",
+  "grams": 130,
+  "source": "curated",
+  "usda": "panna cotta"
+ },
+ "peking_duck": {
+  "serving": "1 plate",
+  "grams": 200,
+  "source": "curated",
+  "usda": "roast duck"
+ },
+ "pho": {
+  "serving": "1 bowl",
+  "grams": 600,
+  "source": "curated",
+  "usda": "pho"
+ },
+ "pizza": {
+  "serving": "2 slices",
+  "grams": 220,
+  "source": "curated",
+  "usda": "pizza"
+ },
+ "pork_chop": {
+  "serving": "1 chop",
+  "grams": 180,
+  "source": "curated",
+  "usda": "pork chop cooked"
+ },
+ "poutine": {
+  "serving": "1 serving",
+  "grams": 350,
+  "source": "curated",
+  "usda": "poutine"
+ },
+ "prime_rib": {
+  "serving": "1 slice",
+  "grams": 280,
+  "source": "curated",
+  "usda": "prime rib cooked"
+ },
+ "pulled_pork_sandwich": {
+  "serving": "1 sandwich",
+  "grams": 250,
+  "source": "curated",
+  "usda": "pulled pork sandwich"
+ },
+ "ramen": {
+  "serving": "1 bowl",
+  "grams": 550,
+  "source": "curated",
+  "usda": "ramen soup"
+ },
+ "ravioli": {
+  "serving": "1 plate",
+  "grams": 250,
+  "source": "curated",
+  "usda": "ravioli"
+ },
+ "red_velvet_cake": {
+  "serving": "1 slice",
+  "grams": 110,
+  "source": "curated",
+  "usda": "red velvet cake"
+ },
+ "risotto": {
+  "serving": "1 plate",
+  "grams": 300,
+  "source": "curated",
+  "usda": "risotto"
+ },
+ "samosa": {
+  "serving": "1 medium samosa (90 g)",
+  "grams": 90,
+  "per100g": {
+   "calories": 290.0,
+   "protein": 4.3,
+   "carbs": 30.3,
+   "fat": 17.0
+  },
+  "source": "katori",
+  "katori": "Samosa",
+  "usda": "samosa"
+ },
+ "sashimi": {
+  "serving": "8 pieces",
+  "grams": 120,
+  "source": "curated",
+  "usda": "raw fish sashimi"
+ },
+ "scallops": {
+  "serving": "5 scallops",
+  "grams": 120,
+  "source": "curated",
+  "usda": "scallops cooked"
+ },
+ "seaweed_salad": {
+  "serving": "1 bowl",
+  "grams": 100,
+  "source": "curated",
+  "usda": "seaweed salad"
+ },
+ "shrimp_and_grits": {
+  "serving": "1 bowl",
+  "grams": 350,
+  "source": "curated",
+  "usda": "shrimp and grits"
+ },
+ "spaghetti_bolognese": {
+  "serving": "1 plate",
+  "grams": 350,
+  "source": "curated",
+  "usda": "spaghetti with meat sauce"
+ },
+ "spaghetti_carbonara": {
+  "serving": "1 plate",
+  "grams": 300,
+  "source": "curated",
+  "usda": "spaghetti carbonara"
+ },
+ "spring_rolls": {
+  "serving": "2 rolls",
+  "grams": 120,
+  "source": "curated",
+  "usda": "spring roll"
+ },
+ "steak": {
+  "serving": "1 steak",
+  "grams": 220,
+  "source": "curated",
+  "usda": "beef steak cooked"
+ },
+ "strawberry_shortcake": {
+  "serving": "1 piece",
+  "grams": 150,
+  "source": "curated",
+  "usda": "strawberry shortcake"
+ },
+ "sushi": {
+  "serving": "8 pieces",
+  "grams": 200,
+  "source": "curated",
+  "usda": "sushi"
+ },
+ "tacos": {
+  "serving": "2 tacos",
+  "grams": 200,
+  "source": "curated",
+  "usda": "taco"
+ },
+ "takoyaki": {
+  "serving": "6 balls",
+  "grams": 150,
+  "source": "curated",
+  "usda": "takoyaki"
+ },
+ "tiramisu": {
+  "serving": "1 piece",
+  "grams": 120,
+  "source": "curated",
+  "usda": "tiramisu"
+ },
+ "tuna_tartare": {
+  "serving": "1 plate",
+  "grams": 120,
+  "source": "curated",
+  "usda": "tuna raw"
+ },
+ "waffles": {
+  "serving": "2 waffles",
+  "grams": 150,
+  "source": "curated",
+  "usda": "waffle"
+ },
+ "bhindi_masala": {
+  "serving": "1 katori",
+  "grams": 150,
+  "source": "curated",
+  "usda": "okra cooked"
+ },
+ "biryani": {
+  "serving": "1 plate (300 g)",
+  "grams": 300,
+  "per100g": {
+   "calories": 164.0,
+   "protein": 7.3,
+   "carbs": 19.1,
+   "fat": 6.2
+  },
+  "source": "katori",
+  "katori": "Chicken biryani",
+  "usda": "chicken biryani"
+ },
+ "chole": {
+  "serving": "1 katori (150 g)",
+  "grams": 150,
+  "per100g": {
+   "calories": 158.0,
+   "protein": 5.8,
+   "carbs": 19.1,
+   "fat": 7.0
+  },
+  "source": "katori",
+  "katori": "Chana masala",
+  "usda": "chana masala"
+ },
+ "chole_bhature": {
+  "serving": "1 plate (2 bhature, 1 katori chole, 302 g)",
+  "grams": 302,
+  "per100g": {
+   "calories": 252.0,
+   "protein": 6.2,
+   "carbs": 33.2,
+   "fat": 10.6
+  },
+  "source": "katori",
+  "katori": "Chole bhature",
+  "usda": "chole bhature"
+ },
+ "dabeli": {
+  "serving": "1 dabeli",
+  "grams": 130,
+  "source": "curated",
+  "usda": "potato sandwich"
+ },
+ "dal": {
+  "serving": "1 katori (150 g)",
+  "grams": 150,
+  "per100g": {
+   "calories": 121.0,
+   "protein": 5.6,
+   "carbs": 17.0,
+   "fat": 3.7
+  },
+  "source": "katori",
+  "katori": "Dal tadka",
+  "usda": "dal tadka"
+ },
+ "dhokla": {
+  "serving": "4 pieces",
+  "grams": 120,
+  "source": "curated",
+  "usda": "dhokla"
+ },
+ "dosa": {
+  "serving": "1 plain dosa (54 g)",
+  "grams": 54,
+  "per100g": {
+   "calories": 252.0,
+   "protein": 6.0,
+   "carbs": 38.7,
+   "fat": 7.9
+  },
+  "source": "katori",
+  "katori": "Dosa",
+  "usda": "dosa"
+ },
+ "egg_curry": {
+  "serving": "1 katori + 2 eggs",
+  "grams": 220,
+  "source": "curated",
+  "usda": "egg curry"
+ },
+ "idli": {
+  "serving": "2 medium idli (100 g)",
+  "grams": 100,
+  "per100g": {
+   "calories": 122.0,
+   "protein": 4.0,
+   "carbs": 25.4,
+   "fat": 0.3
+  },
+  "source": "katori",
+  "katori": "Idli",
+  "usda": "idli"
+ },
+ "jalebi": {
+  "serving": "1 medium piece (30 g)",
+  "grams": 30,
+  "per100g": {
+   "calories": 330.0,
+   "protein": 2.6,
+   "carbs": 50.1,
+   "fat": 13.7
+  },
+  "source": "katori",
+  "katori": "Jalebi",
+  "usda": "jalebi"
+ },
+ "kathi_roll": {
+  "serving": "1 roll",
+  "grams": 200,
+  "source": "curated",
+  "usda": "chicken wrap"
+ },
+ "kofta": {
+  "serving": "1 katori",
+  "grams": 200,
+  "source": "curated",
+  "usda": "kofta curry"
+ },
+ "naan": {
+  "serving": "1 naan (90 g)",
+  "grams": 90,
+  "per100g": {
+   "calories": 286.0,
+   "protein": 7.7,
+   "carbs": 54.4,
+   "fat": 3.6
+  },
+  "source": "katori",
+  "katori": "Naan",
+  "usda": "naan"
+ },
+ "pakora": {
+  "serving": "1 pakora (45 g)",
+  "grams": 45,
+  "per100g": {
+   "calories": 206.0,
+   "protein": 5.6,
+   "carbs": 18.0,
+   "fat": 12.7
+  },
+  "source": "katori",
+  "katori": "Pakora",
+  "usda": "pakora"
+ },
+ "palak_paneer": {
+  "serving": "1 katori (150 g)",
+  "grams": 150,
+  "per100g": {
+   "calories": 147.0,
+   "protein": 8.7,
+   "carbs": 5.3,
+   "fat": 11.2
+  },
+  "source": "katori",
+  "katori": "Palak paneer",
+  "usda": "palak paneer"
+ },
+ "paneer_butter_masala": {
+  "serving": "1 katori (150 g)",
+  "grams": 150,
+  "per100g": {
+   "calories": 209.0,
+   "protein": 9.2,
+   "carbs": 7.5,
+   "fat": 16.8
+  },
+  "source": "katori",
+  "katori": "Paneer butter masala",
+  "usda": "paneer butter masala"
+ },
+ "paneer_tikka": {
+  "serving": "1 plate (6 pieces, 156 g)",
+  "grams": 156,
+  "per100g": {
+   "calories": 246.0,
+   "protein": 16.0,
+   "carbs": 5.8,
+   "fat": 18.5
+  },
+  "source": "katori",
+  "katori": "Paneer tikka",
+  "usda": "paneer tikka"
+ },
+ "pani_puri": {
+  "serving": "1 plate (6 puris, 197 g)",
+  "grams": 197,
+  "per100g": {
+   "calories": 137.0,
+   "protein": 3.1,
+   "carbs": 20.3,
+   "fat": 5.0
+  },
+  "source": "katori",
+  "katori": "Pani puri",
+  "usda": "pani puri"
+ },
+ "paratha": {
+  "serving": "1 plain paratha (60 g)",
+  "grams": 60,
+  "per100g": {
+   "calories": 314.0,
+   "protein": 8.8,
+   "carbs": 48.0,
+   "fat": 11.6
+  },
+  "source": "katori",
+  "katori": "Paratha",
+  "usda": "paratha"
+ },
+ "pav_bhaji": {
+  "serving": "1 plate (2 pav)",
+  "grams": 300,
+  "source": "curated",
+  "usda": "pav bhaji"
+ },
+ "poha": {
+  "serving": "1 plate (140 g)",
+  "grams": 140,
+  "per100g": {
+   "calories": 193.0,
+   "protein": 4.0,
+   "carbs": 27.9,
+   "fat": 7.3
+  },
+  "source": "katori",
+  "katori": "Poha",
+  "usda": "poha"
+ },
+ "pulao": {
+  "serving": "1 katori (120 g)",
+  "grams": 120,
+  "per100g": {
+   "calories": 139.0,
+   "protein": 2.6,
+   "carbs": 23.6,
+   "fat": 3.6
+  },
+  "source": "katori",
+  "katori": "Veg pulao",
+  "usda": "veg pulao"
+ },
+ "rajma": {
+  "serving": "1 plate (1 katori rajma, 1 katori rice, 270 g)",
+  "grams": 270,
+  "per100g": {
+   "calories": 129.0,
+   "protein": 4.5,
+   "carbs": 22.0,
+   "fat": 2.5
+  },
+  "source": "katori",
+  "katori": "Rajma chawal",
+  "usda": "rajma chawal"
+ },
+ "roti": {
+  "serving": "1 medium roti (40 g)",
+  "grams": 40,
+  "per100g": {
+   "calories": 255.0,
+   "protein": 9.9,
+   "carbs": 54.0,
+   "fat": 1.9
+  },
+  "source": "katori",
+  "katori": "Roti",
+  "usda": "roti"
+ },
+ "upma": {
+  "serving": "1 katori (150 g)",
+  "grams": 150,
+  "per100g": {
+   "calories": 157.0,
+   "protein": 4.4,
+   "carbs": 24.7,
+   "fat": 4.4
+  },
+  "source": "katori",
+  "katori": "Upma",
+  "usda": "upma"
+ },
+ "vada_pav": {
+  "serving": "1 vada pav",
+  "grams": 150,
+  "source": "curated",
+  "usda": "vada pav"
+ }
+}

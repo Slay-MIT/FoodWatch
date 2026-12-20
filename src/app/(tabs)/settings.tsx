@@ -5,6 +5,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useTheme } from '../../components/theme';
 import { Button, Card, ScreenHeader, SectionHeader, Switch } from '../../ui';
 import { onDeviceAvailable } from '../../lib/ml/runner';
+import { KATORI_CREDIT } from '../../lib/ml/servings';
 import { setAppLockEnabled, useAppLock } from '../../lib/security/appLock';
 import { resetOnboarding, saveGoals, saveUsdaKey, useSettings } from '../../lib/settings';
 import { DEFAULT_GOALS, type Goals } from '../../types/log';
@@ -104,6 +105,17 @@ export default function SettingsScreen() {
           ))}
           <Button title={goalsSaved ? 'Saved' : 'Save goals'} icon={goalsSaved ? 'checkmark' : undefined} onPress={saveGoalValues} style={styles.save} />
           <Button title="Work out my goals again" icon="refresh-outline" variant="secondary" onPress={redoSetup} />
+        </Section>
+
+        <Section title="About & credits">
+          <Text style={{ color: t.muted }}>
+            Nutrition per 100 g: USDA FoodData Central (public domain). Packaged foods: Open Food Facts (ODbL).
+          </Text>
+          <Text style={{ color: t.muted }}>{KATORI_CREDIT}</Text>
+          <Link label="Katori Indian Food Dataset" url="https://getkatori.com/data" />
+          <Text style={{ color: t.muted }}>
+            Other dishes&apos; standard servings are typical single portions, not measurements: pick Small, Medium or Large, or type the grams.
+          </Text>
         </Section>
       </ScrollView>
       </KeyboardAvoidingView>

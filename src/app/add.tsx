@@ -11,12 +11,13 @@ import { useTheme } from '../components/theme';
 import { describeError } from '../lib/errors';
 import { dayKey, mealForTime } from '../lib/dates';
 import { addEntry, itemNutrients } from '../lib/logStore';
-import { recognizeMeal } from '../lib/recognize';
+import { analyzePlate, dishItem, recognizeMeal } from '../lib/recognize';
 import { getSettings, loadSettings } from '../lib/settings';
 import type { FoodItem, Meal } from '../types/log';
 import { sumNutrients } from '../types/nutrition';
 import type { DishGuess } from '../lib/ml/foodModels';
-import { Button, Card, radius, ScreenHeader, space } from '../ui';
+import { PORTION_LABEL, PORTION_SIZES, portionGrams, portionText, servingFor, sizeForGrams, type PortionSize } from '../lib/ml/servings';
+import { Button, Card, radius, ScreenHeader, Segmented, space } from '../ui';
 
 type Phase =
   | { kind: 'picking' }
@@ -41,6 +42,10 @@ export default function AddMealScreen() {
   const [notes, setNotes] = useState('');
   const [items, setItems] = useState<FoodItem[]>([]);
   const [dishes, setDishes] = useState<DishGuess[]>([]);
+  /** 'dish': one dish at a standard serving (size picker); 'plate': the VLM's list of foods. */
+  const [mode, setMode] = useState<'dish' | 'plate'>('plate');
+  const [dish, setDish] = useState<DishGuess>();
+  const [switching, setSwitching] = useState(false);
   const [meal, setMeal] = useState<Meal>(mealForTime());
   const [saving, setSaving] = useState(false);
   const started = useRef(false);
@@ -85,6 +90,8 @@ export default function AddMealScreen() {
       setNotes(r.notes);
       setItems(r.items);
       setDishes(r.dishes);
+      setMode(r.mode);
+      setDish(r.mode === 'dish' ? r.dishes[0] : undefined);
       setPhase({ kind: 'review' });
     } catch (e) {
       setPhase({ kind: 'error', message: describeError(e) });
@@ -97,6 +104,58 @@ export default function AddMealScreen() {
     void pick(params.source === 'library' ? 'library' : 'camera');
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  /** A dish chip was tapped: log that dish at a standard serving, sized with the picker. */
+  async function pickDish(d: DishGuess) {
+    setTitle(d.name);
+    if (!servingFor(d.label ?? d.name)) return; // no standard serving: just rename
+    setSwitching(true);
+    try {
+      await loadSettings();
+      const item = await dishItem(d, 'medium', getSettings().usdaKey);
+      setItems([item]);
+      setDish(d);
+      setMode('dish');
+      setNotes('Pick the portion size, or type the grams.');
+    } catch (e) {
+      Alert.alert('Could not look up this dish', describeError(e));
+    } finally {
+      setSwitching(false);
+    }
+  }
+
+  function pickSize(size: PortionSize) {
+    const serving = dish && servingFor(dish.label ?? dish.name);
+    if (!serving || items.length !== 1) return;
+    const grams = portionGrams(serving.grams, size);
+    setItems([{ ...items[0], grams, portion: portionText(serving, size, grams) }]);
+  }
+
+  /** "Multiple foods on this plate": ask the VLM for every food and its grams. */
+  async function analyzeAsPlate() {
+    if (!photoUri) return;
+    setPhase({ kind: 'working', stage: 'analyzing' });
+    try {
+      await loadSettings();
+      const r = await analyzePlate({
+        photoUri,
+        usdaKey: getSettings().usdaKey,
+        dishes,
+        onStage: (stage) => setPhase({ kind: 'working', stage }),
+      });
+      if (r.items.length) {
+        setItems(r.items);
+        setNotes(r.notes);
+        setMode('plate');
+        setDish(undefined);
+      } else {
+        Alert.alert('No separate foods found', 'Keeping the dish. You can add foods by hand below.');
+      }
+    } catch (e) {
+      Alert.alert('Could not check the plate', describeError(e));
+    }
+    setPhase({ kind: 'review' });
+  }
 
   async function save() {
     if (!items.length) return;
@@ -153,8 +212,18 @@ export default function AddMealScreen() {
         {phase.kind === 'review' ? (
           <>
             <TextInput value={title} onChangeText={setTitle} style={[styles.title, { color: t.text }]} accessibilityLabel="Meal name" />
-            <DishChips dishes={dishes} selected={title} onPick={setTitle} />
+            <DishChips dishes={dishes} selected={title} onPick={pickDish} disabled={switching} />
             {notes ? <Text style={{ color: t.muted }}>{notes}</Text> : null}
+            {mode === 'dish' && dish ? <PortionPicker dish={dish} item={items.length === 1 ? items[0] : undefined} onPick={pickSize} /> : null}
+            {mode === 'dish' ? (
+              <Button
+                title="Multiple foods on this plate"
+                variant="ghost"
+                icon="layers-outline"
+                onPress={analyzeAsPlate}
+                disabled={switching}
+              />
+            ) : null}
             <TotalsLine n={totals} />
             <MealPicker value={meal} onChange={setMeal} />
             <ItemsEditor items={items} onChange={setItems} />
@@ -167,8 +236,27 @@ export default function AddMealScreen() {
   );
 }
 
-/** The classifier's top-3 dish guesses; tapping one renames the meal. */
-function DishChips({ dishes, selected, onPick }: { dishes: DishGuess[]; selected: string; onPick: (name: string) => void }) {
+/** Small / Medium / Large of the dish's standard serving; typing other grams below selects none. */
+function PortionPicker({ dish, item, onPick }: { dish: DishGuess; item?: FoodItem; onPick: (s: PortionSize) => void }) {
+  const t = useTheme();
+  const serving = servingFor(dish.label ?? dish.name);
+  if (!serving || !item) return null;
+  return (
+    <View style={{ gap: space.xs }}>
+      <Text style={{ color: t.muted }} accessibilityRole="header">
+        Portion · standard serving {serving.serving}
+      </Text>
+      <Segmented
+        options={PORTION_SIZES.map((s) => ({ value: s, label: PORTION_LABEL[s], sub: `${portionGrams(serving.grams, s)} g` }))}
+        value={sizeForGrams(serving.grams, item.grams)}
+        onChange={onPick}
+      />
+    </View>
+  );
+}
+
+/** The classifier's top-3 dish guesses; tapping one logs that dish at its standard serving. */
+function DishChips({ dishes, selected, onPick, disabled }: { dishes: DishGuess[]; selected: string; onPick: (d: DishGuess) => void; disabled?: boolean }) {
   const t = useTheme();
   if (!dishes.length) return null;
   return (
@@ -178,10 +266,11 @@ function DishChips({ dishes, selected, onPick }: { dishes: DishGuess[]; selected
         return (
           <Pressable
             key={d.name}
-            onPress={() => onPick(d.name)}
+            onPress={() => onPick(d)}
+            disabled={disabled}
             accessibilityRole="button"
-            accessibilityState={{ selected: on }}
-            accessibilityHint="Uses this as the meal name"
+            accessibilityState={{ selected: on, disabled }}
+            accessibilityHint="Logs this dish at a standard serving"
             style={[styles.chip, { backgroundColor: on ? t.accent : t.card, borderColor: on ? t.accent : t.border }]}
           >
             <Text style={{ color: on ? t.accentText : t.text, fontWeight: '600' }}>{d.name}</Text>

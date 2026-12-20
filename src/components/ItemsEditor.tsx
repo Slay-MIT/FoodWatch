@@ -116,6 +116,7 @@ const MANUAL_LABELS: Record<ManualSource, string> = {
 function sourceLabel(source: NutritionSource): string {
   if (source.kind === 'usda') return `USDA: ${source.description}`;
   if (source.kind === 'manual') return MANUAL_LABELS[source.from];
+  if (source.kind === 'katori') return `Katori: ${source.dish}`;
   return 'AI estimate';
 }
 

@@ -2,7 +2,13 @@ import * as Haptics from 'expo-haptics';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { space, useTheme } from '../theme';
 
-type Props<T extends string> = { options: { value: T; label: string }[]; value: T; onChange: (v: T) => void };
+type Props<T extends string> = {
+  /** `sub` is an optional second, smaller line (e.g. "150 g"). */
+  options: { value: T; label: string; sub?: string }[];
+  /** A value that matches no option selects none. */
+  value: T | undefined;
+  onChange: (v: T) => void;
+};
 
 /** iOS-style segmented control. Same look as the pantry screen's toggle. */
 export function Segmented<T extends string>({ options, value, onChange }: Props<T>) {
@@ -23,6 +29,7 @@ export function Segmented<T extends string>({ options, value, onChange }: Props<
             style={[styles.seg, on && { backgroundColor: t.card }]}
           >
             <Text style={{ fontWeight: on ? '600' : '400', color: t.text }}>{o.label}</Text>
+            {o.sub ? <Text style={{ color: t.muted, fontSize: 13 }}>{o.sub}</Text> : null}
           </Pressable>
         );
       })}
