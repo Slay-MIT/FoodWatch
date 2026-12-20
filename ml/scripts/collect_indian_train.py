@@ -17,7 +17,8 @@ from collect_wild import OK_LICENSE, fetch, get, strip_html
 
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "data" / "indian_commons"
-MAX_PER_DISH = 150
+import os
+MAX_PER_DISH = int(os.environ.get("MAX_PER_DISH", 150))
 
 # label (USDA-friendly), queries, title keywords
 DISHES = [
@@ -53,13 +54,25 @@ DISHES = [
 ]
 
 
+# Order to collect in: dishes the first test failed on and the Hugging Face set lacks come first, so a
+# time-limited run still covers them. (Dishes already done are skipped quickly on resume.)
+PRIORITY = ["poha", "idli", "rajma", "chole", "egg curry", "aloo gobi", "bhindi masala", "palak paneer",
+            "paneer tikka", "dosa", "upma", "sambar", "khichdi", "thali", "uttapam", "medu vada",
+            "chicken tikka masala", "aloo paratha", "raita"]
+
+
 def main():
+    DISHES.sort(key=lambda d: PRIORITY.index(d[0]) if d[0] in PRIORITY else len(PRIORITY))
     OUT.mkdir(parents=True, exist_ok=True)
-    test_titles = {r["title"] for r in csv.DictReader(open(ROOT / "data" / "wild" / "wild.csv", encoding="utf-8"))}
+    test_titles = {r["title"] for t in ("wild/wild.csv", "fresh/fresh.csv") if (ROOT / "data" / t).exists()
+                   for r in csv.DictReader(open(ROOT / "data" / t, encoding="utf-8"))}
     done_file = OUT / "rows.jsonl"
     rows = [json.loads(l) for l in open(done_file, encoding="utf-8")] if done_file.exists() else []
     seen = {r["title"] for r in rows} | test_titles
+    only = set(filter(None, os.environ.get("ONLY_DISHES", "").split(",")))
     for label, queries, keys in DISHES:
+        if only and label not in only:
+            continue
         d = OUT / re.sub(r"[^a-z0-9]+", "_", label)
         d.mkdir(exist_ok=True)
         got = sum(1 for r in rows if r["dish"] == label)

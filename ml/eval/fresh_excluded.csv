@@ -1,0 +1,49 @@
+index,file,dish,reason
+0,dal/00.jpg,dal,not dal (single round item)
+1,dal/01.jpg,dal,not dal
+3,dal/03.jpg,dal,"thali, dal not the focus"
+4,roti/00.jpg,roti,"salads, no roti"
+5,roti/01.jpg,roti,"kitchen, no food"
+7,roti/03.jpg,roti,"buns, not roti"
+13,naan/01.jpg,naan,"thali, naan not the focus"
+18,biryani/02.jpg,biryani,fruit/raita plates
+20,pulao/00.jpg,pulao,statue (category is a place)
+22,pulao/02.jpg,pulao,bell/statue
+23,pulao/03.jpg,pulao,temple roof
+27,poha/03.jpg,poha,raw ingredients
+29,upma/01.jpg,upma,"dosa, not upma"
+31,upma/03.jpg,upma,unclear
+35,idli/03.jpg,idli,not idli
+43,chole/03.jpg,chole,not chole
+48,rajma/00.jpg,rajma,"several plates, people"
+49,rajma/01.jpg,rajma,"thali, rajma not clear"
+56,paneer_tikka/00.jpg,paneer tikka,tacos/fries
+61,paneer_butter_masala/01.jpg,paneer butter masala,thali
+64,bhindi_masala/00.jpg,bhindi masala,too dark
+66,bhindi_masala/02.jpg,bhindi masala,thali
+67,bhindi_masala/03.jpg,bhindi masala,mixed plate
+72,dhokla/00.jpg,dhokla,thali
+73,dhokla/01.jpg,dhokla,"sweets, not dhokla"
+77,jalebi/01.jpg,jalebi,graphic/blurred
+80,kofta/00.jpg,kofta,closed pot
+83,kofta/03.jpg,kofta,restaurant table
+84,pakora/00.jpg,pakora,thali
+86,pakora/02.jpg,pakora,"sev, not pakora"
+90,pav_bhaji/02.jpg,pav bhaji,dosa being made
+91,pav_bhaji/03.jpg,pav bhaji,egg and bread
+95,vada_pav/03.jpg,vada pav,vadas without pav
+98,tacos/02.jpg,tacos,mixed table
+103,ramen/01.jpg,ramen,raw noodles
+104,ramen/02.jpg,ramen,raw noodles
+109,chicken_wings/01.jpg,chicken wings,unclear grill
+110,chicken_wings/02.jpg,chicken wings,live bird
+111,chicken_wings/03.jpg,chicken wings,drawing
+112,chicken_wings/04.jpg,chicken wings,drawing
+113,chicken_wings/05.jpg,chicken wings,live bird
+120,donuts/00.jpg,donuts,market stall
+124,donuts/04.jpg,donuts,person at laptop
+126,greek_salad/00.jpg,greek salad,steak plate
+127,greek_salad/01.jpg,greek salad,hot dog plate
+132,nachos/00.jpg,nachos,"casserole, not nachos"
+135,nachos/03.jpg,nachos,party table
+136,nachos/04.jpg,nachos,"beer, food not visible"

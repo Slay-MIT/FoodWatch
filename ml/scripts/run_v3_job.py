@@ -32,6 +32,7 @@ E2E = ROOT / "runs" / "e2e_v3"
 APP = Path(r"D:\Coding\Projects\FoodWatch-models")
 LOG = ROOT / "runs" / "v3_job.log"
 START_UTC = dt.datetime(2026, 12, 20, 8, 30, tzinfo=dt.timezone.utc)
+COLLECT_DEADLINE = dt.datetime(2026, 12, 20, 9, 40, tzinfo=dt.timezone.utc)
 ok = {}
 
 
@@ -66,8 +67,18 @@ def step(name, fn, needs=()):
 
 
 def wait():
-    while any("collect_indian_train.py" in " ".join(p.info["cmdline"] or [])
-              for p in psutil.process_iter(["cmdline"])):
+    # Wait for the Commons download, but no later than COLLECT_DEADLINE: then stop it (it resumes
+    # later if re-run) and train with what is there, so the run still ends the same afternoon.
+    while True:
+        procs = [p for p in psutil.process_iter(["cmdline"])
+                 if "collect_indian_train.py" in " ".join(p.info["cmdline"] or [])]
+        if not procs:
+            break
+        if dt.datetime.now(dt.timezone.utc) >= COLLECT_DEADLINE:
+            for p in procs:
+                p.terminate()
+            log("collector stopped at the deadline")
+            break
         time.sleep(60)
     n = sum(1 for _ in open(ROOT / "data" / "indian_commons" / "rows.jsonl", encoding="utf-8"))
     log(f"collector done: {n} Indian photos")

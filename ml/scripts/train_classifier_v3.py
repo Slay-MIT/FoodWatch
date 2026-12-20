@@ -51,7 +51,7 @@ def food101_split(split, classes):
     by = {}
     for line in open(F101 / "meta" / f"{split}.txt"):
         by.setdefault(line.split("/")[0], []).append(F101 / "images" / f"{line.strip()}.jpg")
-    return {c: by[c] for c in classes}
+    return {c: by[c] for c in classes if c in by}  # Food-101 dishes only (an init may already hold Indian ones)
 
 
 def indian_split(val_frac, seed):
@@ -99,7 +99,7 @@ def main():
     (out / "classes.json").write_text(json.dumps(classes))
 
     rng = random.Random(args.seed)
-    f101 = food101_split("train", old_classes)
+    f101 = food101_split("train", old_classes)  # dict of the Food-101 classes present
     train, val = [], []
     for c, paths in f101.items():
         paths = paths[:]; rng.shuffle(paths)
@@ -107,7 +107,7 @@ def main():
         k = max(1, int(len(take) * 0.03))
         val += [(q, idx[c]) for q in take[:k]]
         train += [(q, idx[c]) for q in take[k:]]
-    for d in new:
+    for d in sorted(ind_tr):  # every Indian dish, also ones the init model already knows (v4 from v3)
         y = idx[d.replace(" ", "_")]
         rep, rest = divmod(args.indian_per_dish, len(ind_tr[d]))
         train += [(q, y) for q in ind_tr[d] * rep + rng.sample(ind_tr[d], rest)]

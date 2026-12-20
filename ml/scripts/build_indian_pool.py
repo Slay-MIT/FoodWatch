@@ -40,7 +40,7 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument("--no-hf", action="store_true")
     args = p.parse_args()
-    test = [dhash(f) for f in (DATA / "wild").rglob("*.jpg")]
+    test = [dhash(f) for t in ("wild", "fresh") if (DATA / t).exists() for f in (DATA / t).rglob("*.jpg")]
     sources = [("commons", DATA / "indian_commons")] + ([] if args.no_hf else [("hf", DATA / "indian_hf")])
     kept, seen, drop_test, drop_dup = [], [], 0, 0
     for name, d in sources:

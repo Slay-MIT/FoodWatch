@@ -74,6 +74,16 @@ def ask(b64, q, max_tokens):
         return json.loads(r.read())["choices"][0]["message"]["content"]
 
 
+def build_fresh():
+    """The second real-world test (collect_fresh_test.py), minus photos excluded by eye."""
+    d = ROOT / "data" / "fresh"
+    ex = d / "excluded.csv"
+    excluded = {r["file"] for r in csv.DictReader(open(ex, encoding="utf-8"))} if ex.exists() else set()
+    return [{"set": f"fresh_{r['group']}", "path": str(d / r["file"]), "dish": r["dish"],
+             "food101_label": r["food101_label"], "source_url": r["source_url"], "license": r["license"]}
+            for r in csv.DictReader(open(d / "fresh.csv", encoding="utf-8")) if r["file"] not in excluded]
+
+
 def build():
     rng = random.Random(0)
     rows = []
@@ -112,10 +122,11 @@ def main():
     p.add_argument("--vlm", type=Path, default=REL / "foodwatch-vlm-q4_k_m.gguf")
     p.add_argument("--mmproj", type=Path, default=REL / "mmproj-foodwatch-vlm-q8_0.gguf")
     p.add_argument("--out", type=Path, default=OUT)
+    p.add_argument("--sets", choices=["standard", "fresh", "all"], default="standard")
     args = p.parse_args()
     OUT = args.out
     OUT.mkdir(parents=True, exist_ok=True)
-    rows = build()
+    rows = (build() if args.sets != "fresh" else []) + (build_fresh() if args.sets != "standard" else [])
     labels = json.loads(args.classes.read_text())
     sess = ort.InferenceSession(str(args.classifier), providers=["CPUExecutionProvider"])
     srv = subprocess.Popen([str(BIN / "llama-server.exe"), "-m", str(args.vlm),
