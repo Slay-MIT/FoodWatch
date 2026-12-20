@@ -2,7 +2,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import * as Haptics from 'expo-haptics';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useMemo, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View, useColorScheme } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { DaySummary } from '../../components/DaySummary';
 import { dayKey, dayLabel, shiftDay } from '../../lib/dates';
@@ -37,7 +37,6 @@ function statusColor(t: Theme, s: DayStatus): string {
  */
 export default function CalendarScreen() {
   const t = useTheme();
-  const dark = useColorScheme() === 'dark';
   const today = dayKey();
   const params = useLocalSearchParams<{ date?: string }>();
   const start = params.date && params.date <= today ? params.date : today;
@@ -71,7 +70,7 @@ export default function CalendarScreen() {
   const selectedTotals = dayNutrients(selectedEntries ?? []);
   const selectedStatus = statusOf(selected) ?? 'empty';
   // Text on a filled day: near-black on apricot, ink on the soft tint, contrast text on red.
-  const onColor = (s: DayStatus) => (s === 'met' ? '#171717' : s === 'close' ? t.highlightInk : dark ? '#111111' : '#FFFFFF');
+  const onColor = (s: DayStatus) => (s === 'met' ? t.onHighlight : s === 'close' ? t.highlightInk : t.onDanger);
 
   const [y, m] = month.split('-').map(Number);
   const monthTitle = new Date(y, m - 1, 1).toLocaleDateString(undefined, { month: 'long', year: 'numeric' });

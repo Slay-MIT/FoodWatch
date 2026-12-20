@@ -21,6 +21,9 @@ const light = {
   highlight: '#E8891C',
   highlightSoft: '#FDEBD3',
   highlightInk: '#9A5B0B',
+  /** Text on a filled `highlight` or `danger` block (e.g. calendar days). */
+  onHighlight: '#171717',
+  onDanger: '#FFFFFF',
   warn: '#B45309',
   warnSoft: '#FEF3C7',
   danger: '#D93025',
@@ -48,6 +51,8 @@ const dark: typeof light = {
   highlight: '#F5A23C',
   highlightSoft: '#3A2A14',
   highlightInk: '#F7B866',
+  onHighlight: '#111111',
+  onDanger: '#111111',
   warn: '#F0B24A',
   warnSoft: '#3A2A0C',
   danger: '#FF6B5E',

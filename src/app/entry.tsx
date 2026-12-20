@@ -1,7 +1,7 @@
 import { Image } from 'expo-image';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { Alert, KeyboardAvoidingView, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Alert, KeyboardAvoidingView, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ItemsEditor } from '../components/ItemsEditor';
 import { MealPicker } from '../components/MealPicker';
@@ -11,7 +11,7 @@ import { dayLabel } from '../lib/dates';
 import { deleteEntry, itemNutrients, updateEntry, useDayEntries } from '../lib/logStore';
 import type { LogEntry } from '../types/log';
 import { sumNutrients } from '../types/nutrition';
-import { ScreenHeader } from '../ui';
+import { Button, ScreenHeader } from '../ui';
 
 export default function EntryScreen() {
   const t = useTheme();
@@ -79,14 +79,8 @@ export default function EntryScreen() {
         <TotalsLine n={totals} />
         <MealPicker value={draft.meal} onChange={(meal) => setDraft({ ...draft, meal })} />
         <ItemsEditor items={draft.items} onChange={(items) => setDraft({ ...draft, items })} />
-        {dirty ? (
-          <Pressable onPress={save} style={[styles.button, { backgroundColor: t.accent }]}>
-            <Text style={{ color: t.accentText, fontWeight: '700', fontSize: 16 }}>Save changes</Text>
-          </Pressable>
-        ) : null}
-        <Pressable onPress={remove} style={[styles.button, { backgroundColor: t.card }]}>
-          <Text style={{ color: t.danger, fontWeight: '600', fontSize: 16 }}>Delete meal</Text>
-        </Pressable>
+        {dirty ? <Button title="Save changes" onPress={save} /> : null}
+        <Button title="Delete meal" icon="trash-outline" variant="danger" onPress={remove} />
       </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>
@@ -97,5 +91,4 @@ const styles = StyleSheet.create({
   content: { padding: 16, gap: 14, paddingBottom: 48 },
   photo: { width: '100%', aspectRatio: 4 / 3, borderRadius: 16 },
   title: { fontSize: 22, fontWeight: '700', padding: 0 },
-  button: { height: 48, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
 });

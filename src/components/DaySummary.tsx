@@ -3,7 +3,7 @@ import { grams, kcal, mg } from '../lib/format';
 import type { Goals } from '../types/log';
 import type { Nutrients } from '../types/nutrition';
 import { ProgressBar } from './ProgressBar';
-import { useTheme } from './theme';
+import { radius, space, useTheme } from '../ui/theme';
 
 export function DaySummary({ totals, goals }: { totals: Nutrients; goals: Goals }) {
   const t = useTheme();
@@ -16,7 +16,7 @@ export function DaySummary({ totals, goals }: { totals: Nutrients; goals: Goals 
   ] as const;
 
   return (
-    <View style={[styles.card, { backgroundColor: t.card }]}>
+    <View style={[styles.card, { backgroundColor: t.card, borderColor: t.border }]}>
       <View style={styles.calRow}>
         <View>
           <Text style={[styles.big, { color: t.text }]}>{kcal(totals.calories)}</Text>
@@ -54,7 +54,7 @@ export function DaySummary({ totals, goals }: { totals: Nutrients; goals: Goals 
 }
 
 const styles = StyleSheet.create({
-  card: { borderRadius: 16, padding: 16, gap: 12 },
+  card: { borderRadius: radius.lg, padding: space.lg, gap: space.md, borderWidth: 1 },
   calRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-end' },
   big: { fontSize: 40, fontWeight: '700', fontVariant: ['tabular-nums'] },
   left: { fontSize: 24, fontWeight: '600', fontVariant: ['tabular-nums'] },

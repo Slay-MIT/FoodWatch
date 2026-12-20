@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react';
+import * as Haptics from 'expo-haptics';
+import { useEffect, useRef, useState } from 'react';
 import { Alert, KeyboardAvoidingView, Linking, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useTheme } from '../../components/theme';
-import { ScreenHeader } from '../../ui';
+import { Button, Card, ScreenHeader, SectionHeader } from '../../ui';
 import { ScannerSettings } from '../../features/scanner';
 import { setAppLockEnabled, useAppLock } from '../../lib/security/appLock';
 import { saveAnthropicKey, saveGoals, saveUsdaKey, useSettings } from '../../lib/settings';
@@ -29,8 +30,15 @@ export default function SettingsScreen() {
     if (!s.loaded) return;
     setAnthropicKey(s.anthropicKey);
     setUsdaKey(s.usdaKey);
-    setGoals(Object.fromEntries(GOAL_FIELDS.map((f) => [f.key, String(s.goals[f.key])])));
   }, [s.loaded]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Keep the goal fields in step with saved goals (e.g. after redoing setup).
+  useEffect(() => {
+    if (s.loaded) setGoals(toText(s.goals));
+  }, [s.loaded, s.goals]);
+
+  const [keysSaved, flashKeys] = useFlash();
+  const [goalsSaved, flashGoals] = useFlash();
 
   const saveKeys = async () => {
     try {
@@ -40,7 +48,7 @@ export default function SettingsScreen() {
       Alert.alert('Not saved', e instanceof Error ? e.message : 'Could not save the keys.');
       return;
     }
-    Alert.alert('Saved', 'Your keys are stored in the iPhone keychain.');
+    flashKeys();
   };
 
   const saveGoalValues = async () => {
@@ -50,7 +58,8 @@ export default function SettingsScreen() {
       next[f.key] = v > 0 ? v : s.goals[f.key];
     }
     await saveGoals(next);
-    Alert.alert('Saved', 'Daily goals updated.');
+    setGoals(toText(next));
+    flashGoals();
   };
 
   return (
@@ -76,7 +85,7 @@ export default function SettingsScreen() {
           </Text>
           <Field label="USDA API key (optional)" value={usdaKey} onChange={setUsdaKey} secret placeholder="DEMO_KEY" />
           <Link label="Get a free USDA key" url="https://fdc.nal.usda.gov/api-key-signup" />
-          <PrimaryButton label="Save keys" onPress={saveKeys} />
+          <Button title={keysSaved ? 'Saved' : 'Save keys'} icon={keysSaved ? 'checkmark' : undefined} onPress={saveKeys} style={styles.save} />
         </Section>
 
         <Section title="Daily goals">
@@ -87,12 +96,13 @@ export default function SettingsScreen() {
                 value={goals[f.key] ?? ''}
                 onChangeText={(v) => setGoals({ ...goals, [f.key]: v })}
                 keyboardType="number-pad"
-                style={[styles.goalInput, { color: t.text, borderColor: t.border }]}
+                accessibilityLabel={`${f.label} goal`}
+                style={[styles.goalInput, { color: t.text, borderColor: t.border, backgroundColor: t.bg }]}
               />
               <Text style={{ color: t.muted, width: 32 }}>{f.unit}</Text>
             </View>
           ))}
-          <PrimaryButton label="Save goals" onPress={saveGoalValues} />
+          <Button title={goalsSaved ? 'Saved' : 'Save goals'} icon={goalsSaved ? 'checkmark' : undefined} onPress={saveGoalValues} style={styles.save} />
         </Section>
       </ScrollView>
       </KeyboardAvoidingView>
@@ -122,13 +132,30 @@ function SecuritySection() {
 }
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
-  const t = useTheme();
   return (
-    <View style={{ gap: 8 }}>
-      <Text style={[styles.sectionTitle, { color: t.muted }]}>{title.toUpperCase()}</Text>
-      <View style={[styles.card, { backgroundColor: t.card }]}>{children}</View>
+    <View>
+      <SectionHeader title={title} />
+      <Card style={{ gap: 10 }}>{children}</Card>
     </View>
   );
+}
+
+const toText = (g: Goals) => Object.fromEntries(GOAL_FIELDS.map((f) => [f.key, String(Math.round(g[f.key]))]));
+
+/** A short "Saved" on the button instead of an alert to dismiss. */
+function useFlash(): [boolean, () => void] {
+  const [on, setOn] = useState(false);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => {
+    if (timer.current) clearTimeout(timer.current);
+  }, []);
+  const flash = () => {
+    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+    setOn(true);
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = setTimeout(() => setOn(false), 1600);
+  };
+  return [on, flash];
 }
 
 function Field(props: { label: string; value: string; onChange: (s: string) => void; secret?: boolean; placeholder?: string }) {
@@ -143,8 +170,8 @@ function Field(props: { label: string; value: string; onChange: (s: string) => v
         autoCapitalize="none"
         autoCorrect={false}
         placeholder={props.placeholder}
-        placeholderTextColor={t.muted}
-        style={[styles.input, { color: t.text, borderColor: t.border }]}
+        placeholderTextColor={t.faint}
+        style={[styles.input, { color: t.text, borderColor: t.border, backgroundColor: t.bg }]}
       />
     </View>
   );
@@ -159,21 +186,10 @@ function Link({ label, url }: { label: string; url: string }) {
   );
 }
 
-function PrimaryButton({ label, onPress }: { label: string; onPress: () => void }) {
-  const t = useTheme();
-  return (
-    <Pressable onPress={onPress} style={[styles.button, { backgroundColor: t.accent }]}>
-      <Text style={{ color: t.accentText, fontWeight: '700', fontSize: 16 }}>{label}</Text>
-    </Pressable>
-  );
-}
-
 const styles = StyleSheet.create({
-  content: { padding: 16, gap: 24, paddingBottom: 48 },
-  sectionTitle: { fontSize: 13, fontWeight: '600', paddingHorizontal: 4 },
-  card: { borderRadius: 14, padding: 14, gap: 10 },
+  content: { paddingHorizontal: 16, paddingBottom: 48 },
   input: { borderWidth: 1, borderRadius: 10, paddingVertical: 10, paddingHorizontal: 12, fontSize: 16 },
   goalRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   goalInput: { width: 90, borderWidth: 1, borderRadius: 8, paddingVertical: 6, paddingHorizontal: 10, textAlign: 'right', fontSize: 16 },
-  button: { height: 46, borderRadius: 12, alignItems: 'center', justifyContent: 'center', marginTop: 4 },
+  save: { marginTop: 4 },
 });

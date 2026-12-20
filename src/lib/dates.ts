@@ -23,10 +23,23 @@ export function dayLabel(key: string): string {
   });
 }
 
+/** The full date under "Today" / "Yesterday", e.g. "Sunday, December 20"; nothing for older days, whose label is already a date. */
+export function longDate(key: string): string | undefined {
+  const label = dayLabel(key);
+  if (label !== 'Today' && label !== 'Yesterday') return undefined;
+  const [y, m, d] = key.split('-').map(Number);
+  return new Date(y, m - 1, d).toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
+}
+
+/**
+ * Meal by clock time, as Shreyash set it: before 11:00 breakfast, 12:00-15:00 lunch,
+ * 18:30-23:30 dinner, anything in between a snack. Used everywhere a meal is preselected
+ * (photo log, manual log, pantry ideas) so they always agree.
+ */
 export function mealForTime(d: Date = new Date()): 'breakfast' | 'lunch' | 'dinner' | 'snack' {
-  const h = d.getHours();
-  if (h >= 5 && h < 11) return 'breakfast';
-  if (h >= 11 && h < 15) return 'lunch';
-  if (h >= 17 && h < 22) return 'dinner';
+  const m = d.getHours() * 60 + d.getMinutes();
+  if (m < 11 * 60) return 'breakfast';
+  if (m >= 12 * 60 && m < 15 * 60) return 'lunch';
+  if (m >= 18 * 60 + 30 && m < 23 * 60 + 30) return 'dinner';
   return 'snack';
 }

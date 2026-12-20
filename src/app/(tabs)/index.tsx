@@ -7,12 +7,12 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { DaySummary } from '../../components/DaySummary';
 import { DownloadNotice, loadScannerState, useScanner } from '../../features/scanner';
 import { useTheme } from '../../components/theme';
-import { dayKey, dayLabel, shiftDay } from '../../lib/dates';
+import { dayKey, dayLabel, longDate, shiftDay } from '../../lib/dates';
 import { grams, kcal } from '../../lib/format';
 import { dayNutrients, entryNutrients, useDayEntries } from '../../lib/logStore';
 import { useSettings } from '../../lib/settings';
 import { MEAL_LABELS, MEALS, type LogEntry } from '../../types/log';
-import { EmptyState, SkeletonCard } from '../../ui';
+import { EmptyState, ScreenHeader, SkeletonCard } from '../../ui';
 
 export default function TodayScreen() {
   const t = useTheme();
@@ -46,38 +46,20 @@ export default function TodayScreen() {
 
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: t.bg }} edges={['top']}>
-      <View style={styles.header}>
-        <Pressable onPress={() => setDate(shiftDay(date, -1))} hitSlop={12} accessibilityLabel="Previous day">
-          <Ionicons name="chevron-back" size={24} color={t.text} />
-        </Pressable>
-        <Pressable onPress={() => setDate(dayKey())} style={{ flex: 1, alignItems: 'center' }}>
-          <Text style={[styles.title, { color: t.text }]}>{dayLabel(date)}</Text>
-        </Pressable>
-        <Pressable
-          onPress={() => !isToday && setDate(shiftDay(date, 1))}
-          hitSlop={12}
-          accessibilityLabel="Next day"
-          style={{ opacity: isToday ? 0.25 : 1 }}
-        >
-          <Ionicons name="chevron-forward" size={24} color={t.text} />
-        </Pressable>
-        <Pressable
-          onPress={() => router.push({ pathname: '/calendar', params: { date } })}
-          hitSlop={12}
-          accessibilityLabel="Open calendar"
-          style={[styles.calButton, { backgroundColor: t.card }]}
-        >
-          <Ionicons name="calendar-outline" size={20} color={t.accent} />
-        </Pressable>
-        <Pressable
-          onPress={() => router.push({ pathname: '/trends', params: { date } })}
-          hitSlop={12}
-          accessibilityLabel="Open trends"
-          style={[styles.calButton, { backgroundColor: t.card, marginLeft: 8 }]}
-        >
-          <Ionicons name="stats-chart-outline" size={18} color={t.accent} />
-        </Pressable>
-      </View>
+      <ScreenHeader
+        title={dayLabel(date)}
+        subtitle={longDate(date)}
+        onTitlePress={isToday ? undefined : () => setDate(dayKey())}
+        titleAccessibilityHint="Goes back to today"
+        left={[
+          { icon: 'calendar-outline', onPress: () => router.push({ pathname: '/calendar', params: { date } }), accessibilityLabel: 'Open calendar' },
+          { icon: 'chevron-back', onPress: () => setDate(shiftDay(date, -1)), accessibilityLabel: 'Previous day' },
+        ]}
+        right={[
+          { icon: 'chevron-forward', onPress: () => setDate(shiftDay(date, 1)), accessibilityLabel: 'Next day', disabled: isToday },
+          { icon: 'stats-chart-outline', onPress: () => router.push({ pathname: '/trends', params: { date } }), accessibilityLabel: 'Open trends' },
+        ]}
+      />
 
       <ScrollView contentContainerStyle={styles.content}>
         {loaded && !anthropicKey ? (
@@ -130,12 +112,12 @@ export default function TodayScreen() {
       <View style={styles.fabRow}>
         <Pressable
           onPress={() => router.push({ pathname: '/log-food', params: { date } })}
-          style={[styles.fabSmall, { backgroundColor: t.card }]}
+          style={[styles.fabSmall, { backgroundColor: t.card, borderColor: t.border }]}
           accessibilityLabel="Add food without a photo"
         >
           <Ionicons name="create-outline" size={22} color={t.text} />
         </Pressable>
-        <Pressable onPress={() => openAdd('library')} style={[styles.fabSmall, { backgroundColor: t.card }]} accessibilityLabel="Choose a photo">
+        <Pressable onPress={() => openAdd('library')} style={[styles.fabSmall, { backgroundColor: t.card, borderColor: t.border }]} accessibilityLabel="Choose a photo">
           <Ionicons name="images-outline" size={22} color={t.text} />
         </Pressable>
         <Pressable onPress={() => openAdd('camera')} style={[styles.fab, { backgroundColor: t.accent }]} accessibilityLabel="Take a photo of a meal">
@@ -154,7 +136,8 @@ function EntryRow({ entry }: { entry: LogEntry }) {
   return (
     <Pressable
       onPress={() => router.push({ pathname: '/entry', params: { date: entry.date, id: entry.id } })}
-      style={[styles.entry, { backgroundColor: t.card }]}
+      style={({ pressed }) => [styles.entry, { backgroundColor: t.card, borderColor: t.border }, pressed && { opacity: 0.85 }]}
+      accessibilityRole="button"
     >
       {entry.photoUri ? (
         <Image source={{ uri: entry.photoUri }} style={styles.thumb} contentFit="cover" />
@@ -180,16 +163,13 @@ function EntryRow({ entry }: { entry: LogEntry }) {
 }
 
 const styles = StyleSheet.create({
-  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 20, paddingVertical: 10 },
-  title: { fontSize: 22, fontWeight: '700' },
-  calButton: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center', marginLeft: 14 },
   content: { padding: 16, gap: 18 },
   banner: { borderRadius: 14, borderWidth: 1, padding: 14, gap: 4 },
   mealHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', paddingHorizontal: 4 },
   mealTitle: { fontSize: 18, fontWeight: '700' },
-  entry: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 10, borderRadius: 14 },
+  entry: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 10, borderRadius: 14, borderWidth: 1 },
   thumb: { width: 56, height: 56, borderRadius: 10 },
   fabRow: { position: 'absolute', right: 16, bottom: 16, flexDirection: 'row', gap: 10, alignItems: 'center' },
   fab: { flexDirection: 'row', gap: 8, alignItems: 'center', paddingHorizontal: 20, height: 52, borderRadius: 26 },
-  fabSmall: { width: 52, height: 52, borderRadius: 26, alignItems: 'center', justifyContent: 'center' },
+  fabSmall: { width: 52, height: 52, borderRadius: 26, alignItems: 'center', justifyContent: 'center', borderWidth: 1 },
 });
