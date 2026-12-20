@@ -13,6 +13,8 @@ export const MEAL_LABELS: Record<Meal, string> = {
 export type NutritionSource =
   | { kind: 'usda'; fdcId: number; description: string }
   | { kind: 'ai' }
+  /** Standard serving table for Indian dishes (Katori Indian Food Dataset, CC BY 4.0). */
+  | { kind: 'katori'; dish: string }
   /** Typed in or picked by the user: their own food, the built-in list, a barcode, or the pantry. */
   | { kind: 'manual'; from: ManualSource };
 

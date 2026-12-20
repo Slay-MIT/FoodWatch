@@ -1,9 +1,11 @@
 import { File, Paths } from 'expo-file-system';
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
+import { classifyDishPhoto, isDishClassifierAvailable } from '../../../modules/dish-classifier';
 import { isTextRecognitionAvailable, recognizeLines } from '../../../modules/text-recognizer';
 import {
   MODEL_FILES,
   mergeAnalysis,
+  prettyDishName,
   parseVlmItems,
   VLM_IMAGE_EDGE,
   VLM_MAX_TOKENS,
@@ -106,14 +108,19 @@ async function vlmPhoto(imageUri: string): Promise<string> {
   return out.uri;
 }
 
+/** True when this build has the Core ML dish classifier (iOS app built by CI). */
+export function classifierAvailable(): boolean {
+  return isDishClassifierAvailable();
+}
+
 /**
- * Top-3 dish guesses from the dish classifier. The classifier is not in the
- * iPhone build yet: ONNX Runtime's iOS package can't be downloaded at the
- * moment (download.onnxruntime.ai serves the wrong TLS certificate), so it is
- * coming back as a Core ML model. Until then the VLM names the dish.
+ * Top-3 dish guesses from the dish classifier (Core ML, on this phone).
+ * Empty when this build doesn't have it (Expo Go, web, local builds).
  */
-export async function classifyDish(_imageUri: string): Promise<DishGuess[]> {
-  return [];
+export async function classifyDish(imageUri: string): Promise<DishGuess[]> {
+  if (!isDishClassifierAvailable()) return [];
+  const top = await classifyDishPhoto(imageUri, 3);
+  return top.map((d) => ({ name: prettyDishName(d.label), prob: d.prob, label: d.label }));
 }
 
 async function askVlm(photoUri: string, prompt: string, maxTokens: number): Promise<string> {
@@ -135,21 +142,22 @@ async function askVlm(photoUri: string, prompt: string, maxTokens: number): Prom
 }
 
 /**
- * Foods, grams and dish suggestions for a meal photo, on this phone.
- * Same item shape as the Claude path (analyze.ts) minus per_100g; the caller
- * looks nutrition up in USDA (or the built-in catalog).
- * The note can't steer a small model, so it is only used by the caller.
+ * Foods and grams on the plate from the VLM, on this phone. Used when the
+ * classifier isn't sure of one dish, or when the person says the plate has
+ * several foods. Same item shape as the Claude path (analyze.ts) minus
+ * per_100g; the caller looks nutrition up in USDA (or the built-in catalog).
+ * Pass `dishes` when the classifier already ran, so it doesn't run twice.
  */
-export async function analyzeMealOnDevice(imageUri: string): Promise<OnDeviceAnalysis> {
+export async function analyzeMealOnDevice(imageUri: string, dishes?: DishGuess[]): Promise<OnDeviceAnalysis> {
   const photo = await vlmPhoto(imageUri);
   // The classifier is cheap; run it alongside the VLM. If it fails, carry on without it.
-  const dishesP = classifyDish(imageUri).catch((): DishGuess[] => []);
+  const dishesP = dishes ? Promise.resolve(dishes) : classifyDish(imageUri).catch((): DishGuess[] => []);
   const text = await askVlm(photo, VLM_PROMPTS.items, VLM_MAX_TOKENS.items);
-  let dishes = await dishesP;
-  if (!dishes.length) {
+  let found = await dishesP;
+  if (!found.length) {
     // No classifier in this build: ask the VLM for the dish name instead.
     const name = (await askVlm(photo, VLM_PROMPTS.dish, VLM_MAX_TOKENS.dish).catch(() => '')).trim();
-    if (name) dishes = [{ name: name[0].toUpperCase() + name.slice(1), prob: 0.5 }];
+    if (name) found = [{ name: name[0].toUpperCase() + name.slice(1), prob: 0.5 }];
   }
-  return mergeAnalysis(dishes, parseVlmItems(text));
+  return mergeAnalysis(found, parseVlmItems(text));
 }

@@ -4,10 +4,10 @@
 # https://github.com/Slay-MIT/FoodWatch/releases/download/develop-latest/FoodWatch.ipa
 # Steps: docs/INSTALL_IPHONE.md
 #
-# Cost: this repo is public, and standard GitHub-hosted runners (macos-26) are
-# free for public repos. Don't switch to a -large/-xlarge runner: those are
-# billed even on public repos. If the repo ever goes private, macOS minutes
-# count 10x against the free monthly quota.
+# Cost: standard GitHub-hosted runners (macos-26) are free for public repos.
+# Don't switch to a -large/-xlarge runner: those are billed even on public
+# repos. In a private repo, macOS minutes count 10x against the free monthly
+# quota (a build takes ~25 min, so ~250 of the 2,000 free minutes).
 name: iOS build
 
 on:
@@ -60,31 +60,52 @@ jobs:
       - name: Select Xcode
         run: sudo xcode-select -s "$XCODE_APP"
 
-      # The on-device food models (about 230 MB) live in a GitHub release, not
-      # in git. Download them and check each file's sha256 against the
-      # manifest committed in src/lib/ml/foodModels.ts, so a changed release
-      # file can never slip into a build. plugins/withBundledModels.js then
-      # copies them into the app during prebuild.
+      # The on-device food models live in GitHub releases, not in git:
+      # models-v1 has the food VLM (about 230 MB), models-v2 the dish
+      # classifier's PyTorch weights. Download them (authenticated, so this
+      # keeps working if the repo goes private) and check each file's sha256
+      # against the manifest in src/lib/ml/foodModels.ts, so a changed release
+      # file can never slip into a build.
       - name: Download on-device food models
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          mkdir -p assets/models
-          gh release download models-v1 --dir assets/models --clobber \
+          mkdir -p model-downloads assets/models
+          gh release download models-v1 --dir model-downloads --clobber \
             --pattern 'foodwatch-vlm-q4_k_m.gguf' \
             --pattern 'mmproj-foodwatch-vlm-q8_0.gguf'
+          gh release download models-v2 --dir model-downloads --clobber \
+            --pattern 'dish_classifier_v4.pth' \
+            --pattern 'dish_classifier_v4_classes.json'
           node -e '
             const fs = require("fs"), crypto = require("crypto");
             const src = fs.readFileSync("src/lib/ml/foodModels.ts", "utf8");
             const re = /name: \x27([^\x27]+)\x27, bytes: [\d_]+, sha256: \x27([0-9a-f]{64})\x27/g;
             let n = 0;
             for (const [, name, sha] of src.matchAll(re)) {
-              const got = crypto.createHash("sha256").update(fs.readFileSync("assets/models/" + name)).digest("hex");
+              const got = crypto.createHash("sha256").update(fs.readFileSync("model-downloads/" + name)).digest("hex");
               if (got !== sha) { console.error(`sha256 mismatch for ${name}: ${got}`); process.exit(1); }
               console.log(`ok ${name}`); n++;
             }
-            if (n !== 2) { console.error(`expected 2 model files in the manifest, found ${n}`); process.exit(1); }
+            if (n !== 4) { console.error(`expected 4 model files in the manifest, found ${n}`); process.exit(1); }
           '
+          mv model-downloads/*.gguf assets/models/
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.11'
+
+      # Core ML conversion needs macOS or Linux (no Windows coremltools), so it
+      # happens here. The script checks Core ML against PyTorch on test images
+      # and fails the build if they disagree.
+      - name: Convert the dish classifier to Core ML
+        run: |
+          python -m pip install --quiet torch==2.7.1 torchvision==0.22.1 coremltools==9.0 pillow numpy
+          python scripts/coreml/convert_dish_classifier.py \
+            --weights model-downloads/dish_classifier_v4.pth \
+            --classes model-downloads/dish_classifier_v4_classes.json \
+            --out assets/models/dish_classifier.mlmodel
+          ls -la assets/models
 
       # ios/ is generated from app.json and the config plugins, not committed.
       - name: Generate native iOS project

@@ -44,3 +44,6 @@ yarn-error.*
 assets/models/
 *.gguf
 *.onnx
+model-downloads/
+*.mlmodel
+*.pth

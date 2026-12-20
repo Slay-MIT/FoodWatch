@@ -3,29 +3,39 @@
  * their answers. Pure data and math with no React Native imports, so it is unit
  * tested (src/lib/ml/__tests__) and reused by the PC test harness.
  *
- * Files come from the GitHub release `models-v1` and are bundled into the iOS
- * app by plugins/withBundledModels.js (CI downloads them before prebuild).
+ * Files come from GitHub releases (`models-v1`: the food VLM; `models-v2`: the
+ * dish classifier weights, converted to Core ML in CI) and are bundled into the
+ * iOS app by plugins/withBundledModels.js (CI downloads them before prebuild).
  */
 
 export const MODELS_RELEASE = 'models-v1';
+export const CLASSIFIER_RELEASE = 'models-v2';
 
-/** Files bundled into the iPhone app. CI checks each download against these hashes. */
+/**
+ * Files CI downloads. Each line keeps the `name: '…', bytes: …, sha256: '…'`
+ * shape: the iOS workflow parses it and checks every download against it.
+ */
 export const MODEL_FILES = {
   vlm: { name: 'foodwatch-vlm-q4_k_m.gguf', bytes: 125_056_832, sha256: '6713037433a985dc27c6e591ca0f4714b93c6cfb69a9fa684f6d4e0745a59571' },
   mmproj: { name: 'mmproj-foodwatch-vlm-q8_0.gguf', bytes: 103_768_640, sha256: 'c85eab405cef0b023b7ce3af66fe6873cca6bb37a85e50d43bbec144b6871c89' },
 } as const;
 
-/**
- * The dish classifier in the release (not bundled yet; it returns as Core ML).
- * Kept here with its preprocessing so the PC test harness and the coming
- * Core ML version share one definition.
- */
+/** Dish classifier v4 (128 dishes: Food-101 + 27 Indian), PyTorch weights from `models-v2`. */
 export const CLASSIFIER_FILES = {
-  onnx: 'dish_classifier_fp16.onnx',
-  classes: 'classes.json',
+  weights: { name: 'dish_classifier_v4.pth', bytes: 41_238_655, sha256: '917c40028e93945bcba6606c90fb527bc72e64242da6982b831e03c4ff77c649' },
+  classes: { name: 'dish_classifier_v4_classes.json', bytes: 1_795, sha256: '8b7f117a77b12c399a86b142e4472385465c85992d421387c3c24005c7ec270c' },
 } as const;
 
-/** Dish classifier (EfficientNetV2-S, Food-101): RGB, short side 329, center crop 288, ImageNet normalization. */
+/** The Core ML model CI builds from CLASSIFIER_FILES and bundles into the app. */
+export const CLASSIFIER_COREML = 'dish_classifier.mlmodel';
+
+/**
+ * Below this top probability the classifier's guess is shown but not trusted on
+ * its own: the app also asks the VLM for the foods and grams on the plate.
+ */
+export const DISH_CONFIDENT = 0.5;
+
+/** Dish classifier (EfficientNetV2-S): RGB, short side 329, center crop 288, ImageNet normalization. */
 export const CLASSIFIER = {
   size: 288,
   resizeShortSide: 329,
@@ -44,7 +54,8 @@ export const VLM_MAX_TOKENS = { items: 160, dish: 16 } as const;
 /** Photos are shrunk so the long side is this many pixels before the VLM sees them. */
 export const VLM_IMAGE_EDGE = 512;
 
-export type DishGuess = { name: string; prob: number };
+/** A dish guess: display name, probability, and the classifier label when it came from the classifier. */
+export type DishGuess = { name: string; prob: number; label?: string };
 export type VlmItem = { name: string; grams: number };
 export type VlmItems = { items: VlmItem[]; totalGrams: number | null };
 
@@ -64,7 +75,7 @@ export function softmax(logits: ArrayLike<number>): number[] {
 
 export function topK(logits: ArrayLike<number>, labels: readonly string[], k = 3): DishGuess[] {
   return softmax(logits)
-    .map((prob, i) => ({ name: prettyDishName(labels[i] ?? `class ${i}`), prob }))
+    .map((prob, i) => ({ name: prettyDishName(labels[i] ?? `class ${i}`), prob, label: labels[i] }))
     .sort((a, b) => b.prob - a.prob)
     .slice(0, k);
 }

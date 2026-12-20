@@ -27,6 +27,7 @@ const FoodItemSchema = z.object({
   source: z.union([
     z.object({ kind: z.literal('usda'), fdcId: z.number().int(), description: text(300) }),
     z.object({ kind: z.literal('ai') }),
+    z.object({ kind: z.literal('katori'), dish: text(100) }),
     z.object({ kind: z.literal('manual'), from: z.enum(['custom', 'catalog', 'barcode', 'pantry']) }),
   ]),
   confidence: z.enum(['low', 'medium', 'high']),
