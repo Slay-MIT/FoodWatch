@@ -1,4 +1,4 @@
-import { Switch as RNSwitch, type SwitchProps } from 'react-native';
+import { Platform, Switch as RNSwitch, type SwitchProps } from 'react-native';
 import { useTheme } from '../theme';
 
 /**
@@ -14,6 +14,8 @@ export function Switch({ value, ...rest }: SwitchProps) {
       // In dark mode the accent is near-white, so a white thumb would vanish on it.
       thumbColor={value ? t.accentText : undefined}
       ios_backgroundColor={t.track}
+      // react-native-web ignores thumbColor when on and falls back to teal; only matters for web previews.
+      {...(Platform.OS === 'web' ? { activeThumbColor: t.accentText } : null)}
       {...rest}
     />
   );
