@@ -60,6 +60,32 @@ jobs:
       - name: Select Xcode
         run: sudo xcode-select -s "$XCODE_APP"
 
+      # The on-device food models (about 230 MB) live in a GitHub release, not
+      # in git. Download them and check each file's sha256 against the
+      # manifest committed in src/lib/ml/foodModels.ts, so a changed release
+      # file can never slip into a build. plugins/withBundledModels.js then
+      # copies them into the app during prebuild.
+      - name: Download on-device food models
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p assets/models
+          gh release download models-v1 --dir assets/models --clobber \
+            --pattern 'foodwatch-vlm-q4_k_m.gguf' \
+            --pattern 'mmproj-foodwatch-vlm-q8_0.gguf'
+          node -e '
+            const fs = require("fs"), crypto = require("crypto");
+            const src = fs.readFileSync("src/lib/ml/foodModels.ts", "utf8");
+            const re = /name: \x27([^\x27]+)\x27, bytes: [\d_]+, sha256: \x27([0-9a-f]{64})\x27/g;
+            let n = 0;
+            for (const [, name, sha] of src.matchAll(re)) {
+              const got = crypto.createHash("sha256").update(fs.readFileSync("assets/models/" + name)).digest("hex");
+              if (got !== sha) { console.error(`sha256 mismatch for ${name}: ${got}`); process.exit(1); }
+              console.log(`ok ${name}`); n++;
+            }
+            if (n !== 2) { console.error(`expected 2 model files in the manifest, found ${n}`); process.exit(1); }
+          '
+
       # ios/ is generated from app.json and the config plugins, not committed.
       - name: Generate native iOS project
         run: npx expo prebuild --platform ios --no-install

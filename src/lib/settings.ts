@@ -8,7 +8,8 @@ import { isPlausibleApiKey, parseGoals, ProfileSchema } from './security/validat
 
 const KEYCHAIN = { keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY };
 
-const ANTHROPIC_KEY = 'anthropic_api_key';
+/** Keychain entry of the removed Claude option; deleted on load so no old key is left behind. */
+const LEGACY_ANTHROPIC_KEY = 'anthropic_api_key';
 const USDA_KEY = 'usda_api_key';
 const GOALS_KEY = 'foodwatch.goals.v1';
 const ONBOARDED_KEY = 'foodwatch.onboarded.v1';
@@ -16,7 +17,6 @@ const PROFILE_KEY = 'foodwatch.profile.v1';
 
 type SettingsState = {
   loaded: boolean;
-  anthropicKey: string;
   usdaKey: string;
   goals: Goals;
   /** True once first-launch setup is finished (or skipped). */
@@ -25,7 +25,7 @@ type SettingsState = {
   profile: Profile | null;
 };
 
-let state: SettingsState = { loaded: false, anthropicKey: '', usdaKey: '', goals: DEFAULT_GOALS, onboarded: false, profile: null };
+let state: SettingsState = { loaded: false, usdaKey: '', goals: DEFAULT_GOALS, onboarded: false, profile: null };
 const listeners = new Set<() => void>();
 
 function set(next: Partial<SettingsState>) {
@@ -37,8 +37,7 @@ let loading: Promise<void> | null = null;
 export function loadSettings(): Promise<void> {
   if (!loading) {
     loading = (async () => {
-      const [anthropicKey, usdaKey, goalsJson, onboardedFlag, profileJson] = await Promise.all([
-        SecureStore.getItemAsync(ANTHROPIC_KEY, KEYCHAIN).catch(() => null),
+      const [usdaKey, goalsJson, onboardedFlag, profileJson] = await Promise.all([
         SecureStore.getItemAsync(USDA_KEY, KEYCHAIN).catch(() => null),
         getSecureItem(GOALS_KEY).catch(() => null),
         AsyncStorage.getItem(ONBOARDED_KEY).catch(() => null),
@@ -53,7 +52,8 @@ export function loadSettings(): Promise<void> {
       }
       // Anyone who saved goals before onboarding existed counts as onboarded.
       const onboarded = onboardedFlag === '1' || !!goalsJson;
-      set({ loaded: true, anthropicKey: anthropicKey ?? '', usdaKey: usdaKey ?? '', goals, onboarded, profile });
+      set({ loaded: true, usdaKey: usdaKey ?? '', goals, onboarded, profile });
+      SecureStore.deleteItemAsync(LEGACY_ANTHROPIC_KEY, KEYCHAIN).catch(() => {});
     })();
   }
   return loading;
@@ -73,14 +73,6 @@ function parseProfile(p: unknown): Profile | null {
 
 export function getSettings(): SettingsState {
   return state;
-}
-
-export async function saveAnthropicKey(key: string) {
-  const v = key.trim();
-  if (!isPlausibleApiKey(v)) throw new InvalidKeyError();
-  if (v) await SecureStore.setItemAsync(ANTHROPIC_KEY, v, KEYCHAIN);
-  else await SecureStore.deleteItemAsync(ANTHROPIC_KEY, KEYCHAIN);
-  set({ anthropicKey: v });
 }
 
 export async function saveUsdaKey(key: string) {

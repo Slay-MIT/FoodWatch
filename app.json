@@ -61,7 +61,15 @@
           "cameraPermission": "FoodWatch uses the camera to photograph your meals so it can estimate their calories and nutrients.",
           "photosPermission": "FoodWatch reads photos you choose so it can estimate their calories and nutrients."
         }
-      ]
+      ],
+      [
+        "llama.rn",
+        {
+          "enableEntitlements": false,
+          "enableOpenCLAndHexagon": false
+        }
+      ],
+      "./plugins/withBundledModels"
     ],
     "experiments": {
       "typedRoutes": false

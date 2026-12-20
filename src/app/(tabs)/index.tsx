@@ -38,7 +38,7 @@ export default function TodayScreen() {
     return () => sub.remove();
   }, []);
   const entries = useDayEntries(date);
-  const { goals, loaded, anthropicKey } = useSettings();
+  const { goals } = useSettings();
   const totals = dayNutrients(entries ?? []);
   const isToday = date === dayKey();
 
@@ -77,13 +77,6 @@ export default function TodayScreen() {
       />
 
       <ScrollView contentContainerStyle={styles.content}>
-        {loaded && !anthropicKey ? (
-          <Pressable onPress={() => router.push('/settings')} style={[styles.banner, { backgroundColor: t.card, borderColor: t.accent }]}>
-            <Text style={{ color: t.text, fontWeight: '600' }}>Add your Anthropic API key</Text>
-            <Text style={{ color: t.muted }}>FoodWatch needs it to recognize food in photos. Tap to open Settings.</Text>
-          </Pressable>
-        ) : null}
-
         <DaySummary totals={totals} goals={goals} />
 
         {MEALS.map((meal) => {
@@ -212,7 +205,6 @@ function EntryRow({ entry }: { entry: LogEntry }) {
 
 const styles = StyleSheet.create({
   content: { padding: 16, gap: 18 },
-  banner: { borderRadius: 14, borderWidth: 1, padding: 14, gap: 4 },
   mealHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', paddingHorizontal: 4 },
   mealTitle: { fontSize: 18, fontWeight: '700' },
   entry: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 10, borderRadius: 14, borderWidth: 1 },

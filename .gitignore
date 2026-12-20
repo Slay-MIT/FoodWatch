@@ -39,3 +39,8 @@ yarn-error.*
 # generated native folders
 /ios
 /android
+
+# On-device food models: downloaded from the models-v1 release by CI, never committed
+assets/models/
+*.gguf
+*.onnx
