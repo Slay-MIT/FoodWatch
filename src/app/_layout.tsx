@@ -1,9 +1,12 @@
 import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
-import { useEffect } from 'react';
+import { useEffect, useMemo } from 'react';
 import { useColorScheme } from 'react-native';
 import { LockGate } from '../components/LockGate';
+import { dayKey } from '../lib/dates';
+import { preloadDay } from '../lib/logStore';
+import { initAppLock } from '../lib/security/appLock';
 import { loadSettings, useSettings } from '../lib/settings';
 import { palettes } from '../ui/theme';
 
@@ -24,16 +27,20 @@ function navTheme(dark: boolean) {
 export default function RootLayout() {
   const dark = useColorScheme() === 'dark';
   const { loaded, onboarded } = useSettings();
+  // Same object between renders, so a settings change doesn't re-render every screen.
+  const theme = useMemo(() => navTheme(dark), [dark]);
 
   useEffect(() => {
+    // Read settings, the app-lock choice and today's log together while the splash is
+    // up, so the first frame is the finished Today screen (no blank flash, no skeleton).
     // Hide the splash even if storage fails, so the app never hangs on it.
-    loadSettings().finally(() => SplashScreen.hide());
+    Promise.allSettled([loadSettings(), initAppLock(), preloadDay(dayKey())]).finally(() => SplashScreen.hide());
   }, []);
 
   if (!loaded) return null; // native splash is still showing
 
   return (
-    <ThemeProvider value={navTheme(dark)}>
+    <ThemeProvider value={theme}>
       <StatusBar style="auto" />
       <LockGate>
         {/* No native stack headers: every screen draws its own ScreenHeader (src/ui) so

@@ -41,7 +41,7 @@ export function loadSettings(): Promise<void> {
         SecureStore.getItemAsync(ANTHROPIC_KEY, KEYCHAIN).catch(() => null),
         SecureStore.getItemAsync(USDA_KEY, KEYCHAIN).catch(() => null),
         getSecureItem(GOALS_KEY).catch(() => null),
-        AsyncStorage.getItem(ONBOARDED_KEY),
+        AsyncStorage.getItem(ONBOARDED_KEY).catch(() => null),
         getSecureItem(PROFILE_KEY).catch(() => null),
       ]);
       const goals = goalsJson ? parseGoals(goalsJson, DEFAULT_GOALS) : DEFAULT_GOALS;
