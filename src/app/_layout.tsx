@@ -45,6 +45,7 @@ export default function RootLayout() {
             <Stack.Screen name="log-food" options={{ presentation: 'modal' }} />
             <Stack.Screen name="entry" />
             <Stack.Screen name="calendar" />
+            <Stack.Screen name="trends" />
           </Stack.Protected>
           <Stack.Protected guard={!onboarded}>
             <Stack.Screen name="onboarding" options={{ animation: 'fade', gestureEnabled: false }} />
