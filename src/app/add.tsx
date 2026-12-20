@@ -1,6 +1,6 @@
 import { Image } from 'expo-image';
 import * as ImagePicker from 'expo-image-picker';
-import { router, useLocalSearchParams } from 'expo-router';
+import { router, useLocalSearchParams, useNavigation } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, KeyboardAvoidingView, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -20,7 +20,7 @@ import { PORTION_LABEL, PORTION_SIZES, portionGrams, portionText, servingFor, si
 import { Button, Card, radius, ScreenHeader, Segmented, space } from '../ui';
 
 type Phase =
-  | { kind: 'picking' }
+  | { kind: 'picking'; launched: boolean }
   | { kind: 'working'; stage: string }
   | { kind: 'error'; message: string }
   | { kind: 'review' };
@@ -35,7 +35,7 @@ export default function AddMealScreen() {
   const t = useTheme();
   const params = useLocalSearchParams<{ source?: string; date?: string }>();
   const date = params.date || dayKey();
-  const [phase, setPhase] = useState<Phase>({ kind: 'picking' });
+  const [phase, setPhase] = useState<Phase>({ kind: 'picking', launched: false });
   const [photoUri, setPhotoUri] = useState<string>();
   const [keptPhotoUri, setKeptPhotoUri] = useState<string>();
   const [title, setTitle] = useState('');
@@ -49,6 +49,7 @@ export default function AddMealScreen() {
   const [meal, setMeal] = useState<Meal>(mealForTime());
   const [saving, setSaving] = useState(false);
   const started = useRef(false);
+  const navigation = useNavigation();
 
   async function pick(source: 'camera' | 'library') {
     const options: ImagePicker.ImagePickerOptions = { mediaTypes: ['images'], quality: 0.8, allowsEditing: false };
@@ -56,12 +57,14 @@ export default function AddMealScreen() {
     if (source === 'camera') {
       const perm = await ImagePicker.requestCameraPermissionsAsync();
       if (!perm.granted) {
-        Alert.alert('Camera access needed', 'Allow camera access for Expo Go in iPhone Settings, or choose a photo instead.');
+        Alert.alert('Camera access needed', 'Allow camera access for FoodWatch in iPhone Settings, or choose a photo instead.');
         router.back();
         return;
       }
+      setPhase((p) => (p.kind === 'picking' ? { kind: 'picking', launched: true } : p));
       result = await ImagePicker.launchCameraAsync(options);
     } else {
+      setPhase((p) => (p.kind === 'picking' ? { kind: 'picking', launched: true } : p));
       result = await ImagePicker.launchImageLibraryAsync(options);
     }
     if (result.canceled || !result.assets?.[0]) {
@@ -98,10 +101,25 @@ export default function AddMealScreen() {
     }
   }
 
+  // Open the camera only once this sheet has finished sliding up. If the camera opens
+  // first (it can on a second open, when this screen mounts faster), the navigator then
+  // presents this sheet and closes whatever was already on screen: the camera vanishes,
+  // its promise never settles, and the screen sits on a spinner.
   useEffect(() => {
-    if (started.current) return;
-    started.current = true;
-    void pick(params.source === 'library' ? 'library' : 'camera');
+    const launch = () => {
+      if (started.current) return;
+      started.current = true;
+      void pick(params.source === 'library' ? 'library' : 'camera');
+    };
+    const unsubscribe = navigation.addListener('transitionEnd' as never, (e: { data?: { closing?: boolean } }) => {
+      if (!e.data?.closing) launch();
+    });
+    // Backstop in case the transition event never arrives; well after the sheet animation.
+    const timer = setTimeout(launch, 1200);
+    return () => {
+      unsubscribe();
+      clearTimeout(timer);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -189,7 +207,18 @@ export default function AddMealScreen() {
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         {photoUri ? <Image source={{ uri: photoUri }} style={styles.photo} contentFit="cover" /> : null}
 
-        {phase.kind === 'picking' ? <ActivityIndicator style={{ marginTop: 40 }} /> : null}
+        {phase.kind === 'picking' && !phase.launched ? <ActivityIndicator style={{ marginTop: 40 }} /> : null}
+
+        {phase.kind === 'picking' && phase.launched ? (
+          // Only seen if the camera or library closes without an answer: never leave a dead end.
+          <Card style={styles.card}>
+            <Text style={{ color: t.muted, fontSize: 16 }}>Take a photo of your meal, or choose one you already have.</Text>
+            <View style={styles.buttons}>
+              <Button title="Take photo" icon="camera-outline" onPress={() => pick('camera')} style={styles.flex} />
+              <Button title="Choose photo" variant="secondary" icon="images-outline" onPress={() => pick('library')} style={styles.flex} />
+            </View>
+          </Card>
+        ) : null}
 
         {phase.kind === 'working' ? (
           <View style={styles.center}>
