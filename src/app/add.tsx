@@ -53,14 +53,19 @@ export default function AddMealScreen() {
   const started = useRef(false);
   const navigation = useNavigation();
 
-  async function pick(source: 'camera' | 'library') {
+  /**
+   * `closeOnCancel`: the automatic first launch closes Log a meal when the picker is
+   * cancelled. From a button on this screen (Retake, Take photo), cancelling just
+   * comes back here, so the meal or error on screen isn't thrown away.
+   */
+  async function pick(source: 'camera' | 'library', closeOnCancel = false) {
     const options: ImagePicker.ImagePickerOptions = { mediaTypes: ['images'], quality: 0.8, allowsEditing: false };
     let result: ImagePicker.ImagePickerResult;
     if (source === 'camera') {
       const perm = await ImagePicker.requestCameraPermissionsAsync();
       if (!perm.granted) {
         Alert.alert('Camera access needed', 'Allow camera access for FoodWatch in iPhone Settings, or choose a photo instead.');
-        router.back();
+        if (closeOnCancel) router.back();
         return;
       }
       setPhase((p) => (p.kind === 'picking' ? { kind: 'picking', launched: true } : p));
@@ -70,7 +75,7 @@ export default function AddMealScreen() {
       result = await ImagePicker.launchImageLibraryAsync(options);
     }
     if (result.canceled || !result.assets?.[0]) {
-      router.back();
+      if (closeOnCancel) router.back();
       return;
     }
     setPhotoUri(result.assets[0].uri);
@@ -111,7 +116,7 @@ export default function AddMealScreen() {
     const launch = () => {
       if (started.current) return;
       started.current = true;
-      void pick(params.source === 'library' ? 'library' : 'camera');
+      void pick(params.source === 'library' ? 'library' : 'camera', true);
     };
     const unsubscribe = navigation.addListener('transitionEnd' as never, (e: { data?: { closing?: boolean } }) => {
       if (!e.data?.closing) launch();
