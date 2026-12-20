@@ -9,6 +9,7 @@ import { MealPicker } from '../components/MealPicker';
 import { TotalsLine } from '../components/TotalsLine';
 import { useTheme } from '../components/theme';
 import { describeError } from '../lib/errors';
+import { cleanText } from '../lib/security/validate';
 import { dayKey, mealForTime } from '../lib/dates';
 import { addEntry, itemNutrients } from '../lib/logStore';
 import { stopVlm } from '../lib/ml/runner';
@@ -186,7 +187,7 @@ export default function AddMealScreen() {
         date,
         time: new Date().toISOString(),
         meal,
-        title: title.trim() || items.map((i) => i.name).join(', '),
+        title: cleanText(title, 200) || items.map((i) => i.name).join(', ').slice(0, 200),
         photoUri: keptPhotoUri ?? photoUri,
         items,
       });
@@ -243,7 +244,7 @@ export default function AddMealScreen() {
 
         {phase.kind === 'review' ? (
           <>
-            <TextInput value={title} onChangeText={setTitle} style={[styles.title, { color: t.text }]} accessibilityLabel="Meal name" />
+            <TextInput value={title} onChangeText={setTitle} maxLength={200} style={[styles.title, { color: t.text }]} accessibilityLabel="Meal name" />
             <DishChips dishes={dishes} selected={title} onPick={pickDish} disabled={switching} />
             {notes ? <Text style={{ color: t.muted }}>{notes}</Text> : null}
             {mode === 'dish' && dish ? <PortionPicker dish={dish} item={items.length === 1 ? items[0] : undefined} onPick={pickSize} /> : null}

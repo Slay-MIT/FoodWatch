@@ -109,6 +109,7 @@ export default function EntryScreen() {
         <TextInput
           value={draft.title}
           onChangeText={(title) => setDraft({ ...draft, title })}
+          maxLength={200}
           style={[styles.title, { color: t.text }]}
           accessibilityLabel="Meal name"
         />

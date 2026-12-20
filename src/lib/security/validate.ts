@@ -57,21 +57,89 @@ export const LogEntrySchema = z.object({
   items: z.array(FoodItemSchema).max(100),
 });
 
-/** Parse a stored day; keeps the valid entries and drops anything malformed. */
-export function parseDay(json: string): LogEntry[] {
+/** Largest value any stored number may have (grams, kcal, mg). */
+export const MAX_STORED_NUMBER = 100_000;
+
+const clampNum = (v: unknown): number =>
+  typeof v === 'number' && Number.isFinite(v) ? Math.min(Math.max(v, 0), MAX_STORED_NUMBER) : 0;
+const cut = (v: unknown, max: number): unknown => (typeof v === 'string' ? v.slice(0, max) : v);
+const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
+
+function repairNutrients(n: unknown): unknown {
+  if (!isObj(n)) return n;
+  const out: Record<string, number> = {};
+  for (const k of ['calories', 'protein', 'carbs', 'fat', 'fiber', 'sugar', 'sodium']) out[k] = clampNum(n[k]);
+  return out;
+}
+
+function repairItem(it: unknown): unknown {
+  if (!isObj(it)) return it;
+  const badGrams = !(typeof it.grams === 'number' && Number.isFinite(it.grams));
+  const source = isObj(it.source) && it.source.kind === 'usda' ? { ...it.source, description: cut(it.source.description, 300) } : it.source;
+  return {
+    ...it,
+    name: cut(it.name, 200),
+    portion: cut(it.portion ?? '', 200),
+    grams: clampNum(it.grams),
+    per100g: repairNutrients(it.per100g),
+    source,
+    // A lost amount is shown as 0 g and flagged, rather than dropping the whole meal.
+    confidence: badGrams ? 'low' : it.confidence,
+  };
+}
+
+/**
+ * Fixes what can be fixed in a stored entry: numbers out of range are clamped,
+ * text that is too long is cut. Saved data is never thrown away for being a bit off.
+ */
+function repairEntry(e: unknown): unknown {
+  if (!isObj(e)) return e;
+  return {
+    ...e,
+    title: cut(e.title, 200),
+    items: Array.isArray(e.items) ? e.items.slice(0, 100).map(repairItem) : e.items,
+  };
+}
+
+/**
+ * Parse a stored day. Entries that are only slightly off are repaired; anything that
+ * still doesn't fit is dropped. `damaged` is true when the stored text was not kept
+ * exactly, so the caller can back up the original before it is ever overwritten.
+ */
+export function parseDayChecked(json: string): { entries: LogEntry[]; damaged: boolean } {
   let data: unknown;
   try {
     data = JSON.parse(json);
   } catch {
-    return [];
+    return { entries: [], damaged: true };
   }
-  if (!Array.isArray(data)) return [];
-  const out: LogEntry[] = [];
+  if (!Array.isArray(data)) return { entries: [], damaged: true };
+  const entries: LogEntry[] = [];
+  let damaged = false;
   for (const e of data) {
-    const r = LogEntrySchema.safeParse(e);
-    if (r.success) out.push(r.data as LogEntry);
+    let r = LogEntrySchema.safeParse(e);
+    if (!r.success) {
+      damaged = true;
+      r = LogEntrySchema.safeParse(repairEntry(e));
+    }
+    if (r.success) entries.push(r.data as LogEntry);
   }
-  return out;
+  return { entries, damaged };
+}
+
+/** Parse a stored day; repairs what it can and drops anything still malformed. */
+export function parseDay(json: string): LogEntry[] {
+  return parseDayChecked(json).entries;
+}
+
+/** True when a stored list would lose items on parsing (bad JSON, or entries the schema drops). */
+export function listLosesItems(json: string, kept: number): boolean {
+  try {
+    const data: unknown = JSON.parse(json);
+    return !Array.isArray(data) || data.length !== kept;
+  } catch {
+    return true;
+  }
 }
 
 export function parseGoals(json: string, fallback: Goals): Goals {
