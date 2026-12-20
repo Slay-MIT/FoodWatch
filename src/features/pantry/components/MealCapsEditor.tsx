@@ -56,7 +56,7 @@ export function MealCapsEditor({ visible, caps, onClose }: { visible: boolean; c
             <Text style={[s.muted, { marginLeft: 8 }]}>kcal</Text>
           </View>
         ))}
-        <Pressable onPress={() => saveMealCaps(DEFAULT_MEAL_CAPS).then(onClose)} style={{ alignItems: 'center', marginTop: 16 }}>
+        <Pressable accessibilityRole="button" onPress={() => saveMealCaps(DEFAULT_MEAL_CAPS).then(onClose)} style={{ alignItems: 'center', marginTop: 16 }}>
           <Text style={{ color: colors.muted }}>Reset to defaults</Text>
         </Pressable>
       </View>

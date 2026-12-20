@@ -59,7 +59,7 @@ export function BarcodeScanner({
     body = (
       <View style={{ padding: 24, alignItems: 'center' }}>
         <Text style={[s.title, { textAlign: 'center' }]}>Camera access is needed to scan barcodes</Text>
-        <Pressable onPress={requestPermission} style={[s.button, { marginTop: 16, paddingHorizontal: 24 }]}>
+        <Pressable accessibilityRole="button" onPress={requestPermission} style={[s.button, { marginTop: 16, paddingHorizontal: 24 }]}>
           <Text style={s.buttonText}>Allow camera</Text>
         </Pressable>
       </View>
@@ -82,11 +82,11 @@ export function BarcodeScanner({
               <Text style={[s.muted, { textAlign: 'center', marginTop: 4 }]}>
                 Try again, or close and type the food or its label values.
               </Text>
-              <Pressable onPress={rescan} style={[s.button, { marginTop: 12 }]}>
+              <Pressable accessibilityRole="button" onPress={rescan} style={[s.button, { marginTop: 12 }]}>
                 <Text style={s.buttonText}>Scan again</Text>
               </Pressable>
               {onNotFound && (
-                <Pressable onPress={() => onNotFound(state.code)} style={{ marginTop: 12, alignItems: 'center' }} hitSlop={8}>
+                <Pressable accessibilityRole="button" onPress={() => onNotFound(state.code)} style={{ marginTop: 12, alignItems: 'center' }} hitSlop={8}>
                   <Text style={{ color: colors.accent, fontSize: 16, fontWeight: '600' }}>Enter it by hand</Text>
                 </Pressable>
               )}

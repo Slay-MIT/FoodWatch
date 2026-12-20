@@ -30,7 +30,7 @@ export function SuggestionCard({
   };
 
   return (
-    <Pressable style={s.card} onPress={() => setOpen((o) => !o)}>
+    <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} accessibilityHint="Shows ingredients and nutrition" style={s.card} onPress={() => setOpen((o) => !o)}>
       <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' }}>
         <Text style={[s.title, { flex: 1, paddingRight: 8 }]}>{suggestion.name}</Text>
         {suggestion.portion !== 1 && (
@@ -84,10 +84,10 @@ export function SuggestionCard({
                   <Text style={[s.muted, { marginBottom: 8 }]}>
                     Cooked it at home? The amounts above come out of your pantry. Ordered or ate out? Log only.
                   </Text>
-                  <Pressable onPress={() => log(true)} style={s.button}>
+                  <Pressable accessibilityRole="button" onPress={() => log(true)} style={s.button}>
                     <Text style={s.buttonText}>Cooked it: log and use pantry</Text>
                   </Pressable>
-                  <Pressable
+                  <Pressable accessibilityRole="button"
                     onPress={() => log(false)}
                     style={[s.button, { marginTop: 8, backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border }]}
                   >

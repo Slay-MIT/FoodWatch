@@ -45,7 +45,7 @@ export function PantryList() {
           const d = daysLeft(item.expiresOn);
           const soon = d !== null && d <= 2;
           return (
-            <Pressable
+            <Pressable accessibilityRole="button"
               style={s.card}
               onPress={() => {
                 setEditing(item);
@@ -70,7 +70,7 @@ export function PantryList() {
           );
         }}
       />
-      <Pressable
+      <Pressable accessibilityRole="button"
         onPress={() => {
           setEditing(undefined);
           setOpen(true);

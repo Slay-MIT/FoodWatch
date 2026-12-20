@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
-import { FlatList, Pressable, Switch, Text, View } from 'react-native';
+import { FlatList, Pressable, Text, View } from 'react-native';
 import { logSuggestedMeal, mealTypeNow, useRemainingToday } from '../appBridge';
+import { Switch } from '../../../ui';
 import { consumeFromPantry, usePantry } from '../pantryStore';
 import { useMealCaps } from '../pantrySettings';
 import { suggestMeals, type MealSuggestion } from '../suggest';
@@ -55,14 +56,14 @@ export function MealIdeas() {
             )}
           </View>
           <Chips options={MEALS} value={mealType} onChange={setMealType} />
-          <Pressable onPress={() => setEditCaps(true)} style={{ marginHorizontal: 16, marginTop: 10 }}>
+          <Pressable accessibilityRole="button" onPress={() => setEditCaps(true)} accessibilityHint="Change the calorie limit for this meal" style={{ marginHorizontal: 16, marginTop: 10 }}>
             <Text style={s.muted}>
               Up to {caps[mealType]} kcal per {mealType} · <Text style={{ color: colors.accent }}>Change</Text>
             </Text>
           </Pressable>
           <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginHorizontal: 16, marginVertical: 10 }}>
             <Text style={s.muted}>Also show meals missing one ingredient</Text>
-            <Switch value={almost} onValueChange={setAlmost} trackColor={{ true: colors.accent }} />
+            <Switch value={almost} onValueChange={setAlmost} accessibilityLabel="Also show meals missing one ingredient" />
           </View>
         </View>
       }
@@ -75,7 +76,7 @@ export function MealIdeas() {
               : 'Meal ideas are built from what you have at home.'}
           </Text>
           {items.length > 0 && !almost && (
-            <Pressable onPress={() => setAlmost(true)} style={[s.chip, { marginTop: 12 }]}>
+            <Pressable accessibilityRole="button" onPress={() => setAlmost(true)} style={[s.chip, { marginTop: 12 }]}>
               <Text style={s.chipText}>Show close matches</Text>
             </Pressable>
           )}

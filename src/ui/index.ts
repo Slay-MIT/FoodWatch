@@ -11,3 +11,4 @@ export { OptionList, type Option } from './components/OptionList';
 export { Segmented } from './components/Segmented';
 export { NumberField } from './components/NumberField';
 export { ScreenHeader, type HeaderAction } from './components/ScreenHeader';
+export { Switch } from './components/Switch';
