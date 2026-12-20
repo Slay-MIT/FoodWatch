@@ -1,6 +1,6 @@
 import { router, useLocalSearchParams } from 'expo-router';
-import { useState } from 'react';
-import { Alert, KeyboardAvoidingView, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useRef, useState } from 'react';
+import { Alert, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ItemsEditor } from '../components/ItemsEditor';
 import { MealPicker } from '../components/MealPicker';
@@ -31,6 +31,14 @@ export default function LogFoodScreen() {
   const [usedMyFoods, setUsedMyFoods] = useState<string[]>([]);
   const [scanning, setScanning] = useState(false);
   const [custom, setCustom] = useState<CustomFoodStart | null>(null);
+  // iOS can't show a new sheet while another is still sliding away: the new one silently
+  // never appears. So the custom-food form waits for the scanner to finish closing.
+  const afterScanner = useRef<CustomFoodStart | null>(null);
+  const openAfterScanner = () => {
+    if (!afterScanner.current) return;
+    setCustom(afterScanner.current);
+    afterScanner.current = null;
+  };
 
   const add = (item: FoodItem, myFood?: MyFood) => {
     setItems((list) => [...list, item]);
@@ -137,9 +145,11 @@ export default function LogFoodScreen() {
         onFound={onScanned}
         onClose={() => setScanning(false)}
         onNotFound={(code) => {
+          afterScanner.current = { barcode: code };
           setScanning(false);
-          setCustom({ barcode: code });
+          if (Platform.OS !== 'ios') openAfterScanner(); // onDismiss is iOS-only
         }}
+        onDismiss={openAfterScanner}
       />
       <CustomFoodForm
         visible={custom !== null}

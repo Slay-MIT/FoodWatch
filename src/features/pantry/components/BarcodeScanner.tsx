@@ -13,6 +13,7 @@ export function BarcodeScanner({
   onClose,
   lookup = lookupBarcode,
   onNotFound,
+  onDismiss,
 }: {
   visible: boolean;
   onFound: (food: BarcodeFood) => void;
@@ -21,6 +22,8 @@ export function BarcodeScanner({
   lookup?: (code: string) => Promise<BarcodeFood | null>;
   /** When set, a not-found code offers "Enter it by hand" and passes the code back. */
   onNotFound?: (code: string) => void;
+  /** iOS: called once the sheet has finished closing, the earliest moment another sheet can be shown. */
+  onDismiss?: () => void;
 }) {
   const { colors, s } = usePantryStyles();
   const [permission, requestPermission] = useCameraPermissions();
@@ -98,7 +101,7 @@ export function BarcodeScanner({
   }
 
   return (
-    <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
+    <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose} onDismiss={onDismiss}>
       <View style={{ flex: 1, backgroundColor: colors.bg }}>
         <ScreenHeader title="Scan barcode" left={{ label: 'Cancel', onPress: onClose }} />
         <View style={{ flex: 1, justifyContent: 'center' }}>{body}</View>
