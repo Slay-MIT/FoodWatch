@@ -22,7 +22,11 @@ export default function TodayScreen() {
   // The calendar's "Open day" jumps here with ?date=YYYY-MM-DD.
   const params = useLocalSearchParams<{ date?: string }>();
   useEffect(() => {
-    if (params.date && /^\d{4}-\d{2}-\d{2}$/.test(params.date) && params.date <= dayKey()) setDate(params.date);
+    if (!params.date) return;
+    if (/^\d{4}-\d{2}-\d{2}$/.test(params.date) && params.date <= dayKey()) setDate(params.date);
+    // Clear it once used: otherwise opening the same day again from the calendar or
+    // trends doesn't change the param, the effect doesn't run, and Today stays put.
+    router.setParams({ date: undefined });
   }, [params.date]);
   // Left open overnight, the screen moves on to the new day instead of staying on
   // yesterday (only if it was showing today; a past day you picked stays put).
