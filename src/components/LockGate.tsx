@@ -1,13 +1,17 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useEffect, useRef, useState } from 'react';
-import { AppState, Pressable, StyleSheet, Text, View } from 'react-native';
+import { AppState, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { initAppLock, lockNow, RELOCK_AFTER_MS, unlock, useAppLock } from '../lib/security/appLock';
 import { useTheme } from './theme';
 
 /**
- * Wraps the whole app. While locked, nothing below it is rendered, so no
- * food log data is on screen. It also covers the screen whenever the app
- * leaves the foreground, so the iOS app switcher snapshot shows nothing.
+ * Wraps the whole app. While locked, an opaque lock screen covers the app and hides
+ * it from VoiceOver, so no food log data can be seen or reached. The lock screen is a
+ * full-screen Modal, not a view in this tree: a view would sit under native sheets like
+ * Log a meal, while a Modal is presented above whatever is on screen. The app stays mounted
+ * underneath, so unlocking returns to exactly where you were (a meal being reviewed
+ * or edited isn't lost). It also covers the screen whenever the app leaves the
+ * foreground, so the iOS app switcher snapshot shows nothing.
  */
 export function LockGate({ children }: { children: React.ReactNode }) {
   const t = useTheme();
@@ -40,22 +44,23 @@ export function LockGate({ children }: { children: React.ReactNode }) {
 
   if (!lock.ready) return <View style={{ flex: 1, backgroundColor: t.bg }} />;
 
-  if (lock.enabled && lock.locked) {
-    return (
-      <View style={[styles.center, { backgroundColor: t.bg }]}>
-        <Ionicons name="lock-closed" size={48} color={t.accent} />
-        <Text style={[styles.title, { color: t.text }]}>FoodWatch is locked</Text>
-        <Pressable onPress={() => void unlock()} style={[styles.button, { backgroundColor: t.accent }]} accessibilityRole="button">
-          <Text style={{ color: t.accentText, fontWeight: '700', fontSize: 16 }}>Unlock</Text>
-        </Pressable>
-      </View>
-    );
-  }
+  const locked = lock.enabled && lock.locked;
 
   return (
     <View style={{ flex: 1 }}>
-      {children}
-      {covered && lock.enabled ? (
+      <View style={{ flex: 1 }} accessibilityElementsHidden={locked} importantForAccessibility={locked ? 'no-hide-descendants' : 'auto'}>
+        {children}
+      </View>
+      <Modal visible={locked} animationType="none" presentationStyle="fullScreen" onRequestClose={() => {}}>
+        <View style={[styles.center, { backgroundColor: t.bg }]}>
+          <Ionicons name="lock-closed" size={48} color={t.accent} />
+          <Text style={[styles.title, { color: t.text }]}>FoodWatch is locked</Text>
+          <Pressable onPress={() => void unlock()} style={[styles.button, { backgroundColor: t.accent }]} accessibilityRole="button">
+            <Text style={{ color: t.accentText, fontWeight: '700', fontSize: 16 }}>Unlock</Text>
+          </Pressable>
+        </View>
+      </Modal>
+      {covered && lock.enabled && !locked ? (
         <View style={[StyleSheet.absoluteFill, styles.center, { backgroundColor: t.bg }]}>
           <Ionicons name="lock-closed" size={48} color={t.accent} />
         </View>
