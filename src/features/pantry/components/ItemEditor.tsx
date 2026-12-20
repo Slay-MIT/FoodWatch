@@ -23,6 +23,7 @@ import { canRecognizeText, recognizeText } from '../../../lib/ml/runner';
 import { parseNutritionLabel } from '../labelParser';
 import { Chips } from './Chips';
 import { usePantryStyles } from './theme';
+import { dayKey, shiftDay } from '../../../lib/dates';
 
 const UNITS: { value: Unit; label: string }[] = [
   { value: 'g', label: 'grams' },
@@ -30,7 +31,7 @@ const UNITS: { value: Unit; label: string }[] = [
   { value: 'pcs', label: 'pieces' },
 ];
 
-type Expiry = 'none' | '2' | '5' | '7' | '14';
+type Expiry = 'keep' | 'none' | '2' | '5' | '7' | '14';
 const EXPIRY: { value: Expiry; label: string }[] = [
   { value: 'none', label: 'No date' },
   { value: '2', label: '2 days' },
@@ -50,10 +51,14 @@ const CUSTOM_ROLES: { value: FoodTag; label: string }[] = [
   { value: 'sauce', label: 'Sauce' },
 ];
 
+/** The local date `days` from today. (toISOString would give the UTC date: a day off around midnight.) */
 function addDays(days: number): string {
-  const d = new Date();
-  d.setDate(d.getDate() + days);
-  return d.toISOString().slice(0, 10);
+  return shiftDay(dayKey(), days);
+}
+
+function shortDate(key: string): string {
+  const [y, m, d] = key.split('-').map(Number);
+  return new Date(y, m - 1, d).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 }
 
 const num = (t: string) => {
@@ -115,7 +120,7 @@ export function ItemEditor({ visible, item, onClose }: { visible: boolean; item?
     setPicked(null);
     setQuantity(item ? String(item.quantity) : '');
     setUnit(item?.unit ?? 'g');
-    setExpiry('none');
+    setExpiry(item?.expiresOn ? 'keep' : 'none');
     setManual({ calories: '', protein: '', carbs: '', fat: '', fiber: '' });
     setLabelNote(null);
   }, [visible, item]);
@@ -170,9 +175,10 @@ export function ItemEditor({ visible, item, onClose }: { visible: boolean; item?
       Alert.alert('Add a name and an amount');
       return;
     }
-    const expiresOn = expiry === 'none' ? undefined : addDays(Number(expiry));
+    const expiresOn = expiry === 'keep' ? item?.expiresOn : expiry === 'none' ? undefined : addDays(Number(expiry));
     if (item) {
-      await updatePantryItem(item.id, { quantity: qty, unit, ...(expiresOn ? { expiresOn } : {}) });
+      // expiresOn is always passed, so "No date" really removes an existing date.
+      await updatePantryItem(item.id, { quantity: qty, unit, expiresOn });
     } else if (picked) {
       const base = itemFromCatalog(picked, qty, expiresOn);
       await addPantryItem({
@@ -293,8 +299,12 @@ export function ItemEditor({ visible, item, onClose }: { visible: boolean; item?
             <Chips options={UNITS} value={unit} onChange={setUnit} />
           </View>
 
-          <Text style={[s.label, { marginHorizontal: 16 }]}>{item ? 'Reset use-by' : 'Use within'}</Text>
-          <Chips options={EXPIRY} value={expiry} onChange={setExpiry} />
+          <Text style={[s.label, { marginHorizontal: 16 }]}>Use within</Text>
+          <Chips
+            options={item?.expiresOn ? [{ value: 'keep' as Expiry, label: `Keep ${shortDate(item.expiresOn)}` }, ...EXPIRY] : EXPIRY}
+            value={expiry}
+            onChange={setExpiry}
+          />
 
           {needsRole && (
             <View style={{ paddingHorizontal: 16 }}>
