@@ -8,7 +8,8 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { DaySummary } from '../../components/DaySummary';
 import { DownloadNotice, loadScannerState, useScanner } from '../../features/scanner';
 import { useTheme } from '../../components/theme';
-import { dayKey, dayLabel, longDate, shiftDay } from '../../lib/dates';
+import { QuickRelog } from '../../features/relog';
+import { dayKey, dayLabel, longDate, mealForTime, shiftDay } from '../../lib/dates';
 import { grams, kcal } from '../../lib/format';
 import { dayNutrients, deleteEntry, entryNutrients, useDayEntries } from '../../lib/logStore';
 import { logMealAgain } from '../../lib/logAgainUi';
@@ -94,6 +95,8 @@ export default function TodayScreen() {
 
       <ScrollView contentContainerStyle={styles.content}>
         <DaySummary totals={totals} goals={goals} />
+
+        {isToday ? <QuickRelog date={date} meal={mealForTime()} undo /> : null}
 
         {MEALS.map((meal) => {
           const list = (entries ?? []).filter((e) => e.meal === meal);

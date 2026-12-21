@@ -14,6 +14,7 @@ import { DraftLockBanner } from '../components/DraftLockBanner';
 import { cleanText } from '../lib/security/validate';
 import { CustomFoodForm, FoodSearch, findMyFoodByBarcode, itemFromFood, saveMyFood, touchMyFoods, type CustomFoodStart, type MyFood } from '../features/foods';
 import { BarcodeScanner } from '../features/pantry/components/BarcodeScanner';
+import { QuickRelog } from '../features/relog';
 import { lookupBarcode, type BarcodeFood } from '../features/pantry/openFoodFacts';
 import type { FoodItem, Meal } from '../types/log';
 import { sumNutrients, ZERO_NUTRIENTS } from '../types/nutrition';
@@ -124,6 +125,8 @@ export default function LogFoodScreen() {
             Search for a food, scan a package, or enter your own. Add as many foods as the meal had, then save.
           </Text>
         )}
+
+        {items.length === 0 ? <QuickRelog date={date} meal={meal} onLogged={() => router.back()} /> : null}
 
         <View style={styles.actions}>
           <Button title="Scan barcode" icon="barcode-outline" variant="secondary" onPress={() => setScanning(true)} style={{ flex: 1 }} />
