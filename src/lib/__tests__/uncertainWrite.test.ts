@@ -437,3 +437,16 @@ test('acceptance: 1000 + uncertain rice 500 + unrelated snack 100 is 1600 (never
   await s.logMeal('Rice', facts(500), 'lunch', rice); // retry after it landed
   assert.equal(await stored(s, day), 1600);
 });
+
+test('failed photo copy: a photo that belongs to another logged meal is not shared; a cache photo is kept', async () => {
+  const s = await setup();
+  s.fake.reset();
+  s.files.fs.reset();
+  const day = '2026-11-13';
+  s.files.fs.failCopy = true;
+  const own = await s.log.addEntry({ ...entryFor('relog-1', day), photoUri: 'file:///docs/photos/other-meal.jpg' });
+  assert.equal(own.photoUri, undefined, 'saved without a photo instead of sharing the other meal\'s file');
+  const fresh = await s.log.addEntry({ ...entryFor('cam-1', day), photoUri: 'file:///cache/shot.jpg' });
+  assert.equal(fresh.photoUri, 'file:///cache/shot.jpg', 'fallback to the original cache path is unchanged');
+  s.files.fs.failCopy = false;
+});

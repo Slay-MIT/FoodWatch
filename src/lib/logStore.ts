@@ -169,7 +169,7 @@ async function commit(date: string, next: LogEntry[]) {
  * save reuses the copy instead of piling up new ones. Returns the new path and whether this
  * call created the file (only then may a confirmed failure delete it).
  */
-function keepPhoto(uri: string | undefined, name: string): { uri: string | undefined; created: boolean } {
+function keepPhoto(uri: string | undefined, name: string): { uri: string | undefined; created: boolean; failed?: boolean } {
   if (!uri) return { uri: undefined, created: false };
   try {
     const dir = new Directory(Paths.document, 'photos');
@@ -181,7 +181,7 @@ function keepPhoto(uri: string | undefined, name: string): { uri: string | undef
     return { uri: dest.uri, created: true };
   } catch (e) {
     console.warn('Could not keep photo', e);
-    return { uri, created: false };
+    return { uri, created: false, failed: true };
   }
 }
 
@@ -233,7 +233,10 @@ export function addEntries(date: string, entries: LogEntry[], groupId: string): 
       }
       const kept = keepPhoto(entry.photoUri, entries.length > 1 ? `${groupId}-${n}` : entry.id);
       if (kept.created && kept.uri) created.push(kept.uri);
-      const saved: LogEntry = { ...entry, photoUri: kept.uri };
+      // Copy failed and the original belongs to another logged meal: save without a photo
+      // rather than share that file (deleting either meal would delete it for both).
+      const shared = kept.failed === true && !!kept.uri?.startsWith(Paths.document.uri);
+      const saved: LogEntry = { ...entry, photoUri: shared ? undefined : kept.uri };
       toAdd.push(saved);
       return saved;
     });
