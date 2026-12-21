@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { DEFAULT_DISH_GRAMS, mergeAnalysis, type DishGuess } from '../ml/foodModels';
-import { isDraftEdited, NO_NEW_FOODS_MESSAGE, planPlateResult, switchPrimaryDish, type Draft } from '../mealDraft';
+import { canSave, isDraftEdited, NO_NEW_FOODS_MESSAGE, planDishSwitch, planPlateResult, RequestGate, switchPrimaryDish, type Draft } from '../mealDraft';
 import type { FoodItem } from '../../types/log';
 
 const per100g = { calories: 100, protein: 5, carbs: 20, fat: 2, fiber: 1, sugar: 1, sodium: 10 };
@@ -122,4 +122,56 @@ test('acceptance: edited Dosa + Sambar + Chutney survives a detection with no ge
   assert.equal(decision.action, 'keep');
   assert.deepEqual(draft.items.map((i) => [i.name, i.grams]), [['Dosa', 150], ['Sambar', 120], ['Chutney', 40]]);
   assert.equal(totalKcal(draft.items), kcal);
+});
+
+test('custom title is kept when switching the main dish; an original title follows the dish', () => {
+  const { baseline, draft } = editedDosaMeal();
+  const idli = item('i1', 'Idli', 120);
+  const original = planDishSwitch(draft, baseline, 'd1', 'Idli', () => idli);
+  assert.equal(original.action, 'apply');
+  assert.equal((original as { title: string }).title, 'Idli');
+  const custom = planDishSwitch({ ...draft, title: "Mom's breakfast" }, baseline, 'd1', 'Idli', () => idli);
+  assert.equal(custom.action, 'apply');
+  assert.equal((custom as { title: string }).title, "Mom's breakfast");
+  assert.deepEqual((custom as { items: FoodItem[] }).items.map((i) => i.name), ['Idli', 'Sambar', 'Chutney']);
+  // A dish with no standard serving renames only an original title.
+  assert.equal((planDishSwitch({ ...draft, title: 'Mine' }, baseline, 'd1', 'Pizza', () => null) as { title: string }).title, 'Mine');
+});
+
+test('replacing an edited plate meal needs confirmation and plans no change until accepted', () => {
+  const base: Draft = { title: 'Rice, Dal', items: [item('a', 'Rice', 100), item('b', 'Dal', 80)] };
+  const edited: Draft = { title: 'My lunch', items: [item('a', 'Rice', 150), item('b', 'Dal', 80)] };
+  const snapshot = JSON.stringify([edited, base]);
+  const d = planDishSwitch(edited, base, undefined, 'Dosa', () => item('d', 'Dosa', 200));
+  assert.equal(d.action, 'confirm'); // cancelling = never applying it: the inputs are untouched
+  assert.equal(JSON.stringify([edited, base]), snapshot);
+  assert.equal(planDishSwitch(base, base, undefined, 'Dosa', () => item('d', 'Dosa', 200)).action, 'apply');
+});
+
+test('a failed dish lookup changes nothing', () => {
+  const { baseline, draft } = editedDosaMeal();
+  const snapshot = JSON.stringify(draft);
+  const d = planDishSwitch(draft, baseline, 'd1', 'Idli', () => {
+    throw new Error('lookup failed');
+  });
+  assert.equal(d.action, 'failed');
+  assert.equal(JSON.stringify(draft), snapshot);
+});
+
+test('saving is locked while analysis runs, for both Save buttons', () => {
+  assert.equal(canSave({ saving: false, analyzing: true, itemCount: 2 }), false);
+  assert.equal(canSave({ saving: true, analyzing: false, itemCount: 2 }), false);
+  assert.equal(canSave({ saving: false, analyzing: false, itemCount: 0 }), false);
+  assert.equal(canSave({ saving: false, analyzing: false, itemCount: 2 }), true);
+});
+
+test('a result arriving after a save started is ignored', () => {
+  const gate = new RequestGate();
+  const request = gate.start();
+  assert.equal(gate.isCurrent(request), true);
+  gate.invalidate(); // doSave
+  assert.equal(gate.isCurrent(request), false);
+  const newer = gate.start();
+  assert.equal(gate.isCurrent(request), false);
+  assert.equal(gate.isCurrent(newer), true);
 });

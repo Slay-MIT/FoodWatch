@@ -12,7 +12,7 @@ import { describeError } from '../lib/errors';
 import { cleanText } from '../lib/security/validate';
 import { dayKey, mealForTime } from '../lib/dates';
 import { addEntry, itemNutrients } from '../lib/logStore';
-import { isDraftEdited, MEAL_KEPT, planPlateResult, switchPrimaryDish, type Draft } from '../lib/mealDraft';
+import { canSave, MEAL_KEPT, planDishSwitch, planPlateResult, RequestGate, type Draft } from '../lib/mealDraft';
 import { stopVlm } from '../lib/ml/runner';
 import { analyzePlate, dishItem, recognizeMeal } from '../lib/recognize';
 import type { FoodItem, Meal } from '../types/log';
@@ -64,7 +64,7 @@ export default function AddMealScreen() {
   const live = useRef<Draft>({ title: '', items: [] });
   live.current = { title, items };
   // Bumped when a plate request starts and when the screen closes; an older request is ignored.
-  const plateRequest = useRef(0);
+  const plateRequest = useRef(new RequestGate());
   const navigation = useNavigation();
 
   /**
@@ -141,7 +141,7 @@ export default function AddMealScreen() {
     return () => {
       unsubscribe();
       clearTimeout(timer);
-      request.current++; // closed: a plate result that arrives later is dropped
+      request.current.invalidate(); // closed: a plate result that arrives later is dropped
       // Closed mid-analysis: stop the food model so the next photo doesn't wait on (or collide with) this one.
       void stopVlm();
     };
@@ -153,37 +153,28 @@ export default function AddMealScreen() {
    * person added stay, and a weight they corrected on the main dish carries over. After a
    * plate detection (no single main dish) it replaces the foods, asking first if they were edited.
    */
-  async function pickDish(d: DishGuess) {
-    setTitle(d.name);
-    if (!servingFor(d.label ?? d.name)) return; // no standard serving: just rename
-    setSwitching(true);
-    try {
-      const item = dishItem(d, 'medium');
-      const asDish = (next: FoodItem[], base: Draft, id: string) => {
-        setItems(next);
-        baseline.current = base;
-        setPrimaryId(id);
-        setDish(d);
-        setMode('dish');
-        setNotes('Pick the portion size, or type the grams.');
-      };
-      if (primaryId) {
-        const next = switchPrimaryDish(live.current, baseline.current, primaryId, item);
-        asDish(next.items, next.baseline, item.id);
-      } else if (!isDraftEdited(live.current, baseline.current)) {
-        asDish([item], { title: d.name, items: [item] }, item.id);
-      } else {
-        const previousTitle = live.current.title;
-        confirmReplace(
-          () => asDish([item], { title: d.name, items: [item] }, item.id),
-          () => setTitle(previousTitle),
-        );
-      }
-    } catch (e) {
-      Alert.alert('Could not look up this dish', describeError(e));
-    } finally {
-      setSwitching(false);
+  function pickDish(d: DishGuess) {
+    const decision = planDishSwitch(live.current, baseline.current, primaryId, d.name, () =>
+      servingFor(d.label ?? d.name) ? dishItem(d, 'medium') : null,
+    );
+    if (decision.action === 'failed') return Alert.alert('Could not look up this dish', describeError(decision.error));
+    if (decision.action === 'rename') {
+      setTitle(decision.title);
+      baseline.current = decision.baseline;
+      return;
     }
+    const apply = () => {
+      setTitle(decision.title);
+      setItems(decision.items);
+      baseline.current = decision.baseline;
+      setPrimaryId(decision.items[0].id);
+      setDish(d);
+      setMode('dish');
+      setNotes('Pick the portion size, or type the grams.');
+    };
+    // Nothing is changed before the person accepts a replacement.
+    if (decision.action === 'apply') apply();
+    else confirmReplace(apply);
   }
 
   function pickSize(size: PortionSize) {
@@ -205,11 +196,12 @@ export default function AddMealScreen() {
   /** "Multiple foods on this plate": ask the VLM for every food and its grams. */
   async function analyzeAsPlate() {
     if (!photoUri) return;
-    const request = ++plateRequest.current;
+    const gate = plateRequest.current;
+    const request = gate.start();
     setSwitching(true); // the meal stays on screen (and editable) while the model works
     try {
       const r = await analyzePlate({ photoUri, dishes });
-      if (request !== plateRequest.current) return; // closed, or a newer request started
+      if (!gate.isCurrent(request)) return; // closed, or a newer request started
       // Judged against the meal as it is now, so edits made while this ran are protected.
       const decision = planPlateResult(live.current, baseline.current, r);
       const replace = () => {
@@ -225,17 +217,19 @@ export default function AddMealScreen() {
       else if (decision.action === 'replace') replace();
       else confirmReplace(replace);
     } catch (e) {
-      if (request === plateRequest.current) Alert.alert('Could not check the plate', `${describeError(e)} ${MEAL_KEPT}`);
+      if (gate.isCurrent(request)) Alert.alert('Could not check the plate', `${describeError(e)} ${MEAL_KEPT}`);
     } finally {
-      if (request === plateRequest.current) setSwitching(false);
+      if (gate.isCurrent(request)) setSwitching(false);
     }
   }
 
   /** Foods with no nutrition found (an estimate of 0 kcal; a real 0 like water comes from USDA): never save those silently. */
   const missing = items.filter((i) => i.source.kind === 'ai' && i.per100g.calories <= 0 && i.grams > 0);
 
+  const canSaveNow = canSave({ saving, analyzing: switching, itemCount: items.length });
+
   function save() {
-    if (!items.length) return;
+    if (!canSaveNow) return;
     if (!missing.length) return void doSave();
     Alert.alert(
       missing.length === 1 ? `No nutrition for ${missing[0].name}` : `No nutrition for ${missing.length} foods`,
@@ -248,6 +242,8 @@ export default function AddMealScreen() {
   }
 
   async function doSave() {
+    plateRequest.current.invalidate(); // an analysis still running must not change the meal being saved
+    setSwitching(false);
     setSaving(true);
     try {
       await addEntry({
@@ -272,7 +268,7 @@ export default function AddMealScreen() {
       <ScreenHeader
         title="Log a meal"
         left={{ label: 'Cancel', onPress: () => router.back() }}
-        right={phase.kind === 'review' ? { label: 'Save', primary: true, onPress: save, disabled: saving || !items.length } : undefined}
+        right={phase.kind === 'review' ? { label: 'Save', primary: true, onPress: save, disabled: !canSaveNow } : undefined}
       />
       <KeyboardAvoidingView behavior="padding" style={{ flex: 1 }}>
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
@@ -333,7 +329,7 @@ export default function AddMealScreen() {
             <TotalsLine n={totals} />
             <MealPicker value={meal} onChange={setMeal} />
             <ItemsEditor items={items} onChange={setItems} />
-            <Button title="Save to log" onPress={save} loading={saving} disabled={!items.length} />
+            <Button title="Save to log" onPress={save} loading={saving} disabled={!canSaveNow} />
           </>
         ) : null}
       </ScrollView>

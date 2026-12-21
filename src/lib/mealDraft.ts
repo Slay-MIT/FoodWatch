@@ -54,3 +54,64 @@ export function switchPrimaryDish(
     baseline: { title: standard.name, items: [standard] },
   };
 }
+
+export type DishDecision =
+  /** Apply now: nothing the person did is lost. `title` is the title to show. */
+  | { action: 'apply'; title: string; items: FoodItem[]; baseline: Draft }
+  /** Replacing would drop corrections: ask first, and change nothing until they accept. */
+  | { action: 'confirm'; title: string; items: FoodItem[]; baseline: Draft }
+  /** The dish has no standard serving: only the title may change. */
+  | { action: 'rename'; title: string; baseline: Draft }
+  /** The dish lookup threw: nothing changes. */
+  | { action: 'failed'; error: unknown };
+
+/**
+ * A dish chip was tapped. Never changes state itself; returns what to do. The title is
+ * replaced only while it still matches the recognition title (or when the person accepts a
+ * replacement); a title they typed is kept. `makeItem` builds the dish at its standard serving
+ * (null: no serving). A throwing lookup gives 'failed'.
+ */
+export function planDishSwitch(
+  draft: Draft,
+  baseline: Draft,
+  primaryId: string | undefined,
+  dishName: string,
+  makeItem: () => FoodItem | null,
+): DishDecision {
+  let standard: FoodItem | null;
+  try {
+    standard = makeItem();
+  } catch (error) {
+    return { action: 'failed', error };
+  }
+  const titleIsOriginal = draft.title === baseline.title;
+  const title = titleIsOriginal ? dishName : draft.title;
+  if (!standard) return { action: 'rename', title, baseline: titleIsOriginal ? { ...baseline, title } : baseline };
+  if (primaryId) {
+    const next = switchPrimaryDish(draft, baseline, primaryId, standard);
+    return { action: 'apply', title, items: next.items, baseline: next.baseline };
+  }
+  // After a plate detection there is no single main dish: the chip replaces the foods.
+  const replacement = { title: dishName, items: [standard] };
+  const result = { title: dishName, items: [standard], baseline: replacement };
+  return isDraftEdited(draft, baseline) ? { action: 'confirm', ...result } : { action: 'apply', ...result };
+}
+
+/** Saving is locked while a plate analysis runs or a save is in flight (both Save buttons use this). */
+export function canSave(s: { saving: boolean; analyzing: boolean; itemCount: number }): boolean {
+  return !s.saving && !s.analyzing && s.itemCount > 0;
+}
+
+/** Request ids for async results: only the latest request may apply, and `invalidate` cancels it. */
+export class RequestGate {
+  private current = 0;
+  start(): number {
+    return ++this.current;
+  }
+  invalidate(): void {
+    this.current++;
+  }
+  isCurrent(id: number): boolean {
+    return id === this.current;
+  }
+}
