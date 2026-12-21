@@ -450,3 +450,66 @@ test('failed photo copy: a photo that belongs to another logged meal is not shar
   assert.equal(fresh.photoUri, 'file:///cache/shot.jpg', 'fallback to the original cache path is unchanged');
   s.files.fs.failCopy = false;
 });
+
+// ---- ordinary "Log again" (Today menu / meal editor) ----
+async function againSetup(day: string) {
+  const s = await setup();
+  s.fake.reset();
+  const { createLogAgain } = await import('../logAgainFlow');
+  const source = await s.log.addEntry(entryFor(`src-${day}`, '2026-10-01')); // a 500 kcal meal from an earlier day
+  await s.getDayTotals(day);
+  const flow = createLogAgain({ again: s.log.logAgain, find: s.log.findEntry }, () => S(day));
+  return { s, flow, source };
+}
+
+test('Log again: uncertain result then the same action again stores one meal (500, not 1000)', async () => {
+  const day = '2026-11-20';
+  const { s, flow, source } = await againSetup(day);
+  s.fake.setFault = 'after';
+  s.fake.getFault = true;
+  assert.equal((await flow.run(source)).status, 'unknown');
+  assert.equal(flow.isPending(source.id), true);
+  s.fake.setFault = null;
+  s.fake.getFault = false;
+  assert.equal((await flow.run(source)).status, 'saved'); // repeat of the same action
+  assert.equal(await stored(s, day), 500);
+  assert.equal(flow.isPending(source.id), false);
+});
+
+test('Log again: check finds nothing -> a retry saves once; check finds it -> nothing more is added', async () => {
+  const day = '2026-11-21';
+  const { s, flow, source } = await againSetup(day);
+  s.fake.setFault = 'before';
+  s.fake.getFault = true;
+  assert.equal((await flow.run(source)).status, 'unknown');
+  s.fake.setFault = null;
+  assert.equal(await flow.check(source.id).catch(() => 'unreadable'), 'unreadable'); // storage still down
+  s.fake.getFault = false;
+  assert.equal(await flow.check(source.id), 'none');
+  assert.equal((await flow.run(source)).status, 'saved');
+  assert.equal(await stored(s, day), 500);
+
+  const d2 = await againSetup('2026-11-22');
+  d2.s.fake.setFault = 'after';
+  d2.s.fake.getFault = true;
+  assert.equal((await d2.flow.run(d2.source)).status, 'unknown');
+  d2.s.fake.setFault = null;
+  d2.s.fake.getFault = false;
+  assert.equal(await d2.flow.check(d2.source.id), 'found');
+  assert.equal(await stored(d2.s, '2026-11-22'), 500);
+});
+
+test('Log again: a deliberate repeat after completion is a new meal; rapid taps make one; confirmed failure keeps nothing', async () => {
+  const day = '2026-11-23';
+  const { s, flow, source } = await againSetup(day);
+  const rs = await Promise.all([1, 2, 3].map(() => flow.run(source)));
+  assert.deepEqual(rs.map((r) => r.status), ['saved', 'ignored', 'ignored']);
+  assert.equal((await flow.run(source)).status, 'saved'); // intentional second repetition
+  assert.equal(await stored(s, day), 1000);
+  s.fake.setFault = 'before';
+  await assert.rejects(flow.run(source), /write failed/);
+  assert.equal(flow.isPending(source.id), false);
+  s.fake.setFault = null;
+  assert.equal((await flow.run(source)).status, 'saved');
+  assert.equal(await stored(s, day), 1500);
+});

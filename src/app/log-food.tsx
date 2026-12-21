@@ -1,11 +1,12 @@
-import { useLocalSearchParams } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { useRef, useState } from 'react';
-import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Alert, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ItemsEditor } from '../components/ItemsEditor';
 import { MealPicker } from '../components/MealPicker';
 import { TotalsLine } from '../components/TotalsLine';
 import { dayKey, mealForTime } from '../lib/dates';
+import { describeError } from '../lib/errors';
 import { itemNutrients } from '../lib/logStore';
 import { useDraftSaver } from '../lib/useDraftSaver';
 import { checkDraft, confirmLeave, runDraftSave } from '../lib/draftUi';
