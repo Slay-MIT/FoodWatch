@@ -35,21 +35,30 @@ export function parseNutritionLabel(text: string): LabelParse | null {
     .filter(Boolean);
   const all = lines.join('\n');
 
-  const per100Idx = all.search(/(per|\/)\s*100\s*(g|ml)/);
-  const servingIdx = all.search(/per\s+serv|serving\s+size|per\s+portion/);
-  const hasPer100 = per100Idx >= 0;
-  // With both columns, the one whose header comes first is usually the first number on each row.
-  const column = hasPer100 && servingIdx >= 0 && servingIdx < per100Idx ? 1 : 0;
+  // Column order comes from the table's own headings only. "Serving size 30 g" is metadata,
+  // not a column heading, so it must not count as one.
+  const headers: { kind: 'per100' | 'serving'; idx: number }[] = [];
+  for (const m of all.matchAll(/(?:per|\/)\s*100\s*(?:g|ml)\b/g)) headers.push({ kind: 'per100', idx: m.index ?? 0 });
+  for (const m of all.matchAll(/per\s+(?:serv(?:ing)?|portion)\b|per\s+(?!100(?!\d))\d+(?:[.,]\d+)?\s*(?:g|ml)\b/g)) headers.push({ kind: 'serving', idx: m.index ?? 0 });
+  headers.sort((x, y) => x.idx - y.idx);
+  const kinds = headers.map((h) => h.kind).filter((k, i, a) => i === 0 || k !== a[i - 1]);
+  const hasPer100 = kinds.includes('per100');
+  const twoCol = hasPer100 && kinds.includes('serving');
+  // Headings must alternate (per 100 g, per serving, [repeat]); anything else is ambiguous.
+  if (twoCol && (kinds.length % 2 !== 0 || kinds.some((k, i) => k !== kinds[i % 2]))) return null;
+  const column = twoCol && kinds[0] === 'serving' ? 1 : 0;
 
   const servingMatch = all.match(/serving\s+size[^\d]*(\d+(?:[.,]\d+)?)\s*(g|ml)\b/) ?? all.match(/\((\d+(?:[.,]\d+)?)\s*(g|ml)\)/);
-  const servingGrams = servingMatch ? toNum(servingMatch[1]) : undefined;
+  const perNMatch = all.match(/per\s+(?!100(?!\d))(\d+(?:[.,]\d+)?)\s*(g|ml)\b/);
+  const servingGrams = servingMatch ? toNum(servingMatch[1]) : perNMatch ? toNum(perNMatch[1]) : undefined;
 
   const pick = (line: string | undefined, afterKeyword: RegExp): number | undefined => {
     if (!line) return undefined;
     const m = line.match(afterKeyword);
     const rest = m ? line.slice((m.index ?? 0) + m[0].length) : line;
     const nums = lineNumbers(rest);
-    return nums[hasPer100 ? column : 0] ?? nums[0];
+    // With two columns a missing number can't be guessed from the other column.
+    return twoCol ? (nums.length >= 2 ? nums[column] : undefined) : nums[0];
   };
 
   // Energy: prefer a number next to "kcal"; otherwise a "calories" row.
@@ -59,13 +68,13 @@ export function parseNutritionLabel(text: string): LabelParse | null {
     const kcals = [...kcalLine.matchAll(/(\d+(?:[.,]\d+)?)\s*kcal/g)].map((m) => toNum(m[1]));
     const before = [...kcalLine.matchAll(/kcal\s*(\d+(?:[.,]\d+)?)/g)].map((m) => toNum(m[1]));
     const list = kcals.length ? kcals : before;
-    calories = list[hasPer100 ? column : 0] ?? list[0];
+    calories = twoCol ? (list.length >= 2 ? list[column] : undefined) : list[0];
   }
   // Energy printed only in kJ (common outside the US): convert, never read kJ as kcal.
   if (calories === undefined) {
     const kjLine = findLine(lines, /\d\s*kj\b/);
     const kjs = kjLine ? [...kjLine.matchAll(/(\d+(?:[.,]\d+)?)\s*kj\b/g)].map((m) => toNum(m[1])) : [];
-    const kj = kjs[hasPer100 ? column : 0] ?? kjs[0];
+    const kj = twoCol ? (kjs.length >= 2 ? kjs[column] : undefined) : kjs[0];
     if (kj !== undefined) calories = kj / 4.184;
   }
   if (calories === undefined) calories = pick(findLine(lines, /calories|energy/, /from fat/), /calories|energy/);
@@ -74,6 +83,12 @@ export function parseNutritionLabel(text: string): LabelParse | null {
   const carbs = pick(findLine(lines, /carbohydrate|carbs/), /(total\s+)?carbohydrates?|carbs/);
   const fat = pick(findLine(lines, /\bfat\b/, /saturated|trans|mono|poly|from fat/), /(total\s+)?fat/);
   const fiber = pick(findLine(lines, /fib(re|er)/), /(dietary\s+)?fib(re|er)/) ?? 0;
+
+  // Rows with two numbers but no recognisable pair of headings: can't tell which column is which.
+  if (!twoCol && [/protein/, /carbohydrate|carbs/, /\bfat\b/].every((re, i) => {
+    const l = findLine(lines, re, i === 2 ? /saturated|trans|mono|poly|from fat/ : undefined);
+    return l !== undefined && lineNumbers(l.slice((l.match(re)?.index ?? 0) + (l.match(re)?.[0].length ?? 0))).length >= 2;
+  })) return null;
 
   if (calories === undefined || protein === undefined || carbs === undefined || fat === undefined) return null;
 

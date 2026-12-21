@@ -1,0 +1,79 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { parseNutritionLabel } from '../labelParser';
+import { customFoodToItem } from '../../foods/convert';
+
+const lines = (...l: string[]) => l.join('\n');
+const FAILING = lines('Serving size 30 g', 'Per 100 g   Per serving', 'Energy 400 kcal 120 kcal', 'Protein 10 g 3 g', 'Carbohydrate 60 g 18 g', 'Total Fat 12 g 3.6 g');
+
+/** Mirrors CustomFoodForm.readLabel -> customFoodToItem for a given eaten amount in grams. */
+function kcalEaten(text: string, grams: number): number {
+  const p = parseNutritionLabel(text)!;
+  const { item } = customFoodToItem({
+    name: 'x',
+    basis: '100g',
+    servingGrams: p.servingGrams,
+    amount: grams,
+    values: { ...p.per100g, sugar: 0, sodium: 0 },
+  });
+  return Math.round((item.per100g.calories * item.grams) / 100);
+}
+
+test('serving size metadata above the table does not flip the columns', () => {
+  const r = parseNutritionLabel(FAILING)!;
+  assert.equal(r.basis, 'per100');
+  assert.equal(r.servingGrams, 30);
+  assert.deepEqual(r.per100g, { calories: 400, protein: 10, carbs: 60, fat: 12, fiber: 0 });
+});
+
+test('form path: 30 g -> 120 kcal, 60 g -> 240 kcal, 100 g -> 400 kcal (no double scaling)', () => {
+  assert.equal(kcalEaten(FAILING, 30), 120);
+  assert.equal(kcalEaten(FAILING, 60), 240);
+  assert.equal(kcalEaten(FAILING, 100), 400);
+});
+
+test('reversed columns: per serving first', () => {
+  const r = parseNutritionLabel(lines('Serving size 30 g', 'Per serving   Per 100 g', 'Energy 120 kcal 400 kcal', 'Protein 3 g 10 g', 'Carbohydrate 18 g 60 g', 'Total Fat 3.6 g 12 g'))!;
+  assert.deepEqual(r.per100g, { calories: 400, protein: 10, carbs: 60, fat: 12, fiber: 0 });
+  assert.equal(r.servingGrams, 30);
+});
+
+test('single per 100 g column', () => {
+  const r = parseNutritionLabel(lines('Per 100 g', 'Energy 400 kcal', 'Protein 10 g', 'Carbohydrate 60 g', 'Fat 12 g'))!;
+  assert.equal(r.basis, 'per100');
+  assert.equal(r.per100g.calories, 400);
+});
+
+test('single per serving column with known weight is scaled to 100 g', () => {
+  const r = parseNutritionLabel(lines('Serving size 30 g', 'Per serving', 'Energy 120 kcal', 'Protein 3 g', 'Carbohydrate 18 g', 'Fat 3.6 g'))!;
+  assert.equal(r.basis, 'serving');
+  assert.equal(r.per100g.calories, 400);
+  assert.equal(r.per100g.fat, 12);
+});
+
+test('single per serving column with no serving weight is rejected, not guessed', () => {
+  assert.equal(parseNutritionLabel(lines('Per serving', 'Energy 120 kcal', 'Protein 3 g', 'Carbohydrate 18 g', 'Fat 3.6 g')), null);
+});
+
+test('decimal values and explicit zeros are kept', () => {
+  const r = parseNutritionLabel(lines('Per 100 g Per serving', 'Energy 52.5 kcal 15.8 kcal', 'Protein 0 g 0 g', 'Carbohydrate 12.4 g 3.7 g', 'Fat 0.2 g 0.1 g', 'Fibre 0 g 0 g'))!;
+  assert.deepEqual(r.per100g, { calories: 53, protein: 0, carbs: 12.4, fat: 0.2, fiber: 0 });
+});
+
+test('ambiguous headings (interleaved) return null', () => {
+  assert.equal(parseNutritionLabel(lines('Per 100 g Per serving Per 100 g', 'Energy 400 kcal 120 kcal', 'Protein 10 g 3 g', 'Carbohydrate 60 g 18 g', 'Fat 12 g 3.6 g')), null);
+});
+
+test('two columns without any recognisable headings return null', () => {
+  assert.equal(parseNutritionLabel(lines('Serving size 30 g', 'Energy 400 kcal 120 kcal', 'Protein 10 g 3 g', 'Carbohydrate 60 g 18 g', 'Fat 12 g 3.6 g')), null);
+});
+
+test('two columns but a row lost a number: not guessed from the other column', () => {
+  assert.equal(parseNutritionLabel(lines('Per 100 g Per serving', 'Energy 400 kcal 120 kcal', 'Protein 10 g', 'Carbohydrate 60 g 18 g', 'Fat 12 g 3.6 g')), null);
+});
+
+test('extra OCR whitespace and "per 30 g" style heading', () => {
+  const r = parseNutritionLabel(lines('  Per   100   g    Per  30 g  ', 'Energy     400   kcal    120  kcal', 'Protein   10  g   3  g', 'Carbohydrate  60 g  18 g', 'Total  Fat 12  g  3.6  g'))!;
+  assert.equal(r.per100g.calories, 400);
+  assert.equal(r.servingGrams, 30);
+});
