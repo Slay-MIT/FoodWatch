@@ -12,7 +12,7 @@ import { useDraftSaver } from '../lib/useDraftSaver';
 import { checkDraft, confirmLeave, runDraftSave } from '../lib/draftUi';
 import { DraftLockBanner } from '../components/DraftLockBanner';
 import { cleanText } from '../lib/security/validate';
-import { CustomFoodForm, FoodSearch, findMyFoodByBarcode, itemFromFood, saveMyFood, touchMyFoods, type CustomFoodStart, type MyFood } from '../features/foods';
+import { CustomFoodForm, FoodSearch, findMyFoodByBarcode, FoodIdentityConflictError, itemFromFood, saveMyFood, trySaveMyFood, touchMyFoods, type CustomFoodStart, type MyFood } from '../features/foods';
 import { BarcodeScanner } from '../features/pantry/components/BarcodeScanner';
 import { QuickRelog } from '../features/relog';
 import { lookupBarcode, type BarcodeFood } from '../features/pantry/openFoodFacts';
@@ -78,8 +78,11 @@ export default function LogFoodScreen() {
       from: 'barcode',
       lastUsed: new Date().toISOString(),
     };
-    await saveMyFood(saved).catch(() => {});
-    add(itemFromFood(saved, { kind: 'manual', from: 'barcode' }), saved);
+    // Use the stored record: if the id was taken by another food it was given a new one.
+    const result = await trySaveMyFood(saveMyFood, saved);
+    if (result.error instanceof FoodIdentityConflictError) Alert.alert('Not saved to My foods', describeError(result.error));
+    // Log the food either way; only a confirmed saved record may be marked as recently used.
+    add(itemFromFood(result.food, { kind: 'manual', from: 'barcode' }), result.confirmed);
   };
 
   async function save() {

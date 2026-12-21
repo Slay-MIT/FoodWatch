@@ -179,7 +179,7 @@ export function CustomFoodForm({
         lastUsed: new Date().toISOString(),
       };
       try {
-        await saveMyFood(saved);
+        saved = await saveMyFood(saved);
       } catch (e) {
         Alert.alert('Could not save this food', describeError(e));
         return;

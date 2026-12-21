@@ -134,13 +134,82 @@ export function searchMyFoods(foods: MyFood[], query: string, limit = 8): MyFood
     .map((x) => x.f);
 }
 
-/** Add or replace a saved food. Same id, same barcode, or same name (any case) replaces. */
+/** Barcodes are identifiers, not numbers: keep them as trimmed strings so leading zeros survive. */
+export function cleanBarcode(code: string | undefined | null): string | undefined {
+  const c = typeof code === 'string' ? code.trim() : '';
+  return c || undefined;
+}
+
+const normName = (n: string) => n.trim().toLowerCase().replace(/\s+/g, ' ');
+const sameNutrition = (a: MyFood, b: MyFood) =>
+  a.servingGrams === b.servingGrams &&
+  (Object.keys({ ...a.per100g, ...b.per100g }) as (keyof Nutrients)[]).every((k) => (a.per100g[k] ?? 0) === (b.per100g[k] ?? 0));
+
+/** The id and the barcode of a food being saved belong to two different saved foods; neither is changed. */
+export class FoodIdentityConflictError extends Error {
+  constructor() {
+    super("This food's ID and barcode belong to two different saved foods, so it was not saved. Edit the saved food you meant instead.");
+  }
+}
+
+/**
+ * Save a food and report the record that was stored (its id can differ from the input).
+ * Identity rules, in order. A name alone never identifies a packaged product:
+ *  1. Same exact barcode: the same product, updated in place (name, nutrition) and keeping its id.
+ *  2. Same id (an explicit edit): updated in place, but only when barcodes agree. Foods with different
+ *     non-empty barcodes, or a barcoded food landing on a manual food's id, are different products.
+ *  3. Id and barcode pointing at two different records: throws FoodIdentityConflictError, nothing changes.
+ *  4. No barcode: reuse a barcode-less record only if name AND nutrition are identical (a plain duplicate).
+ *  Anything else is added as a new record; if its id is taken it gets a derived unique id. Nothing is deleted.
+ */
+export function planMyFoodSave(list: MyFood[], input: MyFood): { list: MyFood[]; saved: MyFood } {
+  const barcode = cleanBarcode(input.barcode);
+  const food: MyFood = { ...input, barcode };
+  // Moving the updated record to the front keeps the old "most recent first" order.
+  const front = (target: MyFood, next: MyFood) => ({ list: [next, ...list.filter((f) => f !== target)], saved: next });
+
+  if (barcode) {
+    const byBarcode = list.find((f) => cleanBarcode(f.barcode) === barcode);
+    if (byBarcode && food.id !== byBarcode.id && list.some((f) => f.id === food.id)) throw new FoodIdentityConflictError();
+    if (byBarcode) return front(byBarcode, { ...food, id: byBarcode.id, barcode });
+    const byId = list.find((f) => f.id === food.id);
+    if (!byId) return { list: [food, ...list], saved: food };
+    // The id is taken by a food with no barcode or another barcode: a different product.
+    return addWithFreshId(list, food, barcode);
+  }
+
+  const byId = list.find((f) => f.id === food.id);
+  if (byId) return front(byId, { ...food, barcode: cleanBarcode(byId.barcode) }); // edit: keeps its barcode
+  const twin = list.find((f) => !cleanBarcode(f.barcode) && normName(f.name) === normName(food.name) && sameNutrition(f, food));
+  if (twin) return front(twin, { ...food, id: twin.id });
+  return { list: [food, ...list], saved: food };
+}
+
+function addWithFreshId(list: MyFood[], food: MyFood, barcode: string) {
+  let id = `${food.id}-${barcode}`;
+  for (let n = 2; list.some((f) => f.id === id); n++) id = `${food.id}-${barcode}-${n}`;
+  const saved = { ...food, id };
+  return { list: [saved, ...list], saved };
+}
+
+/**
+ * Try to keep a scanned food in My foods. The food can always be logged; `confirmed` is set only when
+ * the save went through, so callers never mark an unrelated saved food as recently used.
+ */
+export async function trySaveMyFood(
+  save: (food: MyFood) => Promise<MyFood>,
+  food: MyFood,
+): Promise<{ food: MyFood; confirmed?: MyFood; error?: unknown }> {
+  try {
+    const confirmed = await save(food);
+    return { food: confirmed, confirmed };
+  } catch (error) {
+    return { food, error };
+  }
+}
+
 export function upsertMyFood(list: MyFood[], food: MyFood): MyFood[] {
-  const same = (f: MyFood) =>
-    f.id === food.id || (!!food.barcode && f.barcode === food.barcode) || f.name.trim().toLowerCase() === food.name.trim().toLowerCase();
-  const existing = list.find(same);
-  const merged = existing ? { ...food, id: existing.id, barcode: food.barcode ?? existing.barcode } : food;
-  return [merged, ...list.filter((f) => !same(f))];
+  return planMyFoodSave(list, food).list;
 }
 
 export type { ManualSource };

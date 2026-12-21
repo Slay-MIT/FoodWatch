@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { serialQueue } from '../../lib/serialQueue';
 import { backupSecureItem, getSecureItem, setSecureItem } from '../../lib/security/secureStorage';
 import { listLosesItems, parseMyFoods } from '../../lib/security/validate';
-import { upsertMyFood, type MyFood } from './convert';
+import { cleanBarcode, planMyFoodSave, type MyFood } from './convert';
 
 /**
  * "My foods": custom and scanned foods the user saved for reuse.
@@ -50,8 +50,15 @@ export async function getMyFoods(): Promise<MyFood[]> {
   return load();
 }
 
-export function saveMyFood(food: MyFood): Promise<void> {
-  return mutate((foods) => upsertMyFood(foods, food));
+/** Saves a food and resolves with the stored record (its id can differ from the input when ids collide). */
+export async function saveMyFood(food: MyFood): Promise<MyFood> {
+  let saved = food;
+  await mutate((foods) => {
+    const plan = planMyFoodSave(foods, food);
+    saved = plan.saved;
+    return plan.list;
+  });
+  return saved;
 }
 
 export function removeMyFood(id: string): Promise<void> {
@@ -66,7 +73,8 @@ export async function touchMyFoods(ids: string[]): Promise<void> {
 }
 
 export async function findMyFoodByBarcode(code: string): Promise<MyFood | undefined> {
-  return (await load()).find((f) => f.barcode === code);
+  const want = cleanBarcode(code);
+  return want ? (await load()).find((f) => cleanBarcode(f.barcode) === want) : undefined;
 }
 
 /** Live list for screens. */
