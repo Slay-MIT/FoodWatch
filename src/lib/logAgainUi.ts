@@ -34,7 +34,7 @@ async function checkAndRetry(entry: LogEntry, onLogged?: () => void) {
     if (found === 'found') {
       onLogged?.();
       Alert.alert('Already logged', 'The meal was saved. It was not added again.');
-    } else if (found === 'none') await logMealAgain(entry, onLogged); // not stored: a fresh, deliberate attempt
+    } else if (found === 'none') await logMealAgain(entry, onLogged); // not stored: retry under the SAME Submission (original day and time)
   } catch (e) {
     Alert.alert('Still could not check', describeError(e));
   }

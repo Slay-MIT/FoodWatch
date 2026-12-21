@@ -513,3 +513,46 @@ test('Log again: a deliberate repeat after completion is a new meal; rapid taps 
   assert.equal((await flow.run(source)).status, 'saved');
   assert.equal(await stored(s, day), 1500);
 });
+
+test('Log again: storage still unreadable on a retry keeps the pending Submission (500, not 1000)', async () => {
+  const day = '2026-11-24';
+  const { s, flow, source } = await againSetup(day);
+  s.fake.setFault = 'after';
+  s.fake.getFault = true;
+  assert.equal((await flow.run(source)).status, 'unknown');
+  s.fake.setFault = null;
+  await assert.rejects(flow.run(source), /read failed/); // reconciliation can't read storage
+  await assert.rejects(flow.run(source), /read failed/);
+  assert.equal(flow.isPending(source.id), true, 'not discarded');
+  s.fake.getFault = false;
+  assert.equal((await flow.run(source)).status, 'saved');
+  assert.equal(await stored(s, day), 500);
+});
+
+test('Log again: Check and retry after midnight keeps the original day and time', async () => {
+  const s = await setup();
+  s.fake.reset();
+  const { createLogAgain } = await import('../logAgainFlow');
+  const source = await s.log.addEntry(entryFor('src-midnight', '2026-10-01'));
+  const before = '2026-11-26';
+  const after = '2026-11-27';
+  await s.getDayTotals(before);
+  await s.getDayTotals(after);
+  let today = before;
+  const flow = createLogAgain({ again: s.log.logAgain, find: s.log.findEntry }, () => ({ id: 'mid-1', date: today, time: today + 'T23:59:00.000Z' }));
+  s.fake.setFault = 'before'; // did not land
+  s.fake.getFault = true; // and verification fails
+  assert.equal((await flow.run(source)).status, 'unknown');
+  s.fake.setFault = null;
+  s.fake.getFault = false;
+  today = after; // 00:01: the clock has moved on
+  assert.equal(await flow.check(source.id), 'none');
+  assert.equal(flow.isPending(source.id), true, 'Submission kept after "not stored"');
+  assert.equal((await flow.run(source)).status, 'saved');
+  assert.equal(await stored(s, before), 500, 'saved on the original day');
+  assert.equal(await stored(s, after), 0);
+  assert.equal(JSON.parse(s.fake.data.get('foodwatch.log.' + before)!)[0].time, before + 'T23:59:00.000Z');
+  // a deliberate repeat after completion is a new Submission on the new day
+  assert.equal((await flow.run(source)).status, 'saved');
+  assert.equal(await stored(s, after), 500);
+});
