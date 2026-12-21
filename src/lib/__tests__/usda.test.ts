@@ -1,141 +1,117 @@
 import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
-import { clearUsdaCache, plausible, searchUsda, searchUsdaList, setUsdaCacheStore, usdaProblem } from '../usda';
-import { ZERO_NUTRIENTS } from '../../types/nutrition';
+import classes from '../../../scripts/servings/classes.json';
+import { prettyDishName } from '../ml/foodModels';
+import { katoriPer100g, servingFor } from '../ml/servings';
+import { lookupUsda, nutritionFor, searchUsdaList, usefulPortion } from '../usda';
 
-type Fdc = { nutrientNumber: string; value: number };
-const food = (fdcId: number, description: string, nutrients: Fdc[]) => ({ fdcId, description, dataType: 'SR Legacy', foodNutrients: nutrients });
-const macros = (kcalNumber: string, kcal: number): Fdc[] => [
-  { nutrientNumber: kcalNumber, value: kcal },
-  { nutrientNumber: '203', value: 2.7 },
-  { nutrientNumber: '204', value: 0.3 },
-  { nutrientNumber: '205', value: 28 },
-];
-
+// The lookups are on the phone now: any network call is a bug.
 const realFetch = globalThis.fetch;
-let calls: string[] = [];
-function mockFetch(respond: (url: string) => Response | Promise<Response>) {
-  calls = [];
-  globalThis.fetch = (async (input: RequestInfo | URL) => {
-    const url = String(input);
-    calls.push(url);
-    return respond(url);
-  }) as typeof fetch;
-}
-const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
-afterEach(() => {
+let fetched = 0;
+globalThis.fetch = (async () => {
+  fetched++;
+  throw new Error('no network in USDA lookups');
+}) as typeof fetch;
+afterEach(() => assert.equal(fetched, 0, 'a USDA lookup used the network'));
+process.on('exit', () => {
   globalThis.fetch = realFetch;
 });
 
-test('uses Energy (208) and the macros of the first complete food', async () => {
-  mockFetch(() => json({ foods: [food(1, 'no macros', [{ nutrientNumber: '208', value: 10 }]), food(2, 'Rice, cooked', macros('208', 130))] }));
-  const m = await searchUsda('rice usda-208', '');
-  assert.equal(m?.fdcId, 2);
-  assert.equal(m?.per100g.calories, 130);
-  assert.equal(m?.per100g.carbs, 28);
+test('lookupUsda gives the USDA id, name and nutrition per 100 g', () => {
+  const m = lookupUsda('white rice')!;
+  assert.ok(m.fdcId > 0);
+  assert.match(m.description, /^Rice, white, cooked/);
+  assert.equal(m.confidence, 'high');
+  assert.ok(m.per100g.calories > 100 && m.per100g.calories < 160, String(m.per100g.calories));
+  assert.ok(m.per100g.carbs > 20);
 });
 
-test('falls back to Atwater energy (958) and to kJ (268)', async () => {
-  mockFetch(() => json({ foods: [food(3, 'Lentils', macros('958', 116))] }));
-  assert.equal((await searchUsda('lentils atwater', ''))?.per100g.calories, 116);
-  mockFetch(() => json({ foods: [food(4, 'Beans', macros('268', 418.4))] }));
-  assert.equal(Math.round((await searchUsda('beans kj', ''))!.per100g.calories), 100);
+test('lookupUsda returns a copy: changing it does not change the table', () => {
+  const a = lookupUsda('banana')!;
+  a.per100g.calories = 0;
+  assert.ok(lookupUsda('banana')!.per100g.calories > 50);
 });
 
-test('sends DEMO_KEY without a key and the personal key with one', async () => {
-  mockFetch(() => json({ foods: [] }));
-  await searchUsda('demo key check', '');
-  assert.match(calls[0], /api_key=DEMO_KEY/);
-  await searchUsda('own key check', 'abcDEF123456');
-  assert.match(calls[1], /api_key=abcDEF123456/);
+test('empty, control characters and over-long names are safe', () => {
+  assert.equal(lookupUsda(''), null);
+  assert.equal(lookupUsda('  \u0000 \u0007 '), null);
+  assert.deepEqual(searchUsdaList('\u0000'), []);
+  assert.ok(lookupUsda(`apple ${'x'.repeat(5000)}`) !== undefined); // cut to 100 characters, no throw
 });
 
-test('a rate limit (429) is not cached, so the next try asks again', async () => {
-  mockFetch(() => json({ error: { code: 'OVER_RATE_LIMIT' } }, 429));
-  assert.equal(await searchUsda('apple rate limited', ''), null);
-  mockFetch(() => json({ foods: [food(5, 'Apple', macros('208', 52))] }));
-  assert.equal((await searchUsda('apple rate limited', ''))?.fdcId, 5);
+test('searchUsdaList returns up to the limit', () => {
+  assert.equal(searchUsdaList('chicken', 4).length, 4);
+  assert.ok(searchUsdaList('chick').length > 0);
 });
 
-test('a found match is cached: no second request', async () => {
-  mockFetch(() => json({ foods: [food(6, 'Banana', macros('208', 89))] }));
-  await searchUsda('banana cached', '');
-  await searchUsda('Banana Cached', '');
-  assert.equal(calls.length, 1);
+test('usefulPortion keeps everyday portions only', () => {
+  assert.deepEqual(usefulPortion({ grams: 158, label: '1 cup' }), { grams: 158, label: '1 cup' });
+  assert.deepEqual(usefulPortion({ grams: 245.4, label: '1 serving' }), { grams: 245, label: '1 serving' });
+  assert.equal(usefulPortion({ grams: 453.6, label: '1 lb' }), undefined);
+  assert.equal(usefulPortion({ grams: 85, label: '3 oz' }), undefined);
+  assert.equal(usefulPortion({ grams: 114, label: '1 RACC' }), undefined);
+  assert.equal(usefulPortion({ grams: 15, label: '1 tbsp' }), undefined);
+  assert.equal(usefulPortion({ grams: 5, label: '1 piece' }), undefined);
+  assert.equal(usefulPortion({ grams: 1200, label: '1 cake' }), undefined);
+  assert.equal(usefulPortion({ grams: 100, label: '1 piece, cooked, excluding refuse (yield from 1 lb raw meat)' }), undefined);
+  assert.equal(usefulPortion(undefined), undefined);
 });
 
-test('network failure gives null, not a throw', async () => {
-  mockFetch(() => {
-    throw new TypeError('Network request failed');
-  });
-  assert.equal(await searchUsda('offline food', ''), null);
-  assert.deepEqual(await searchUsdaList('offline food', ''), []);
+// ---------------------------------------------------------------------------
+// nutritionFor: what a food on a meal gets
+
+test('a close USDA match wins and is sure', () => {
+  const n = nutritionFor(['rice cooked', 'Rice'], 'Rice');
+  assert.equal(n.source.kind, 'usda');
+  assert.equal(n.sure, true);
+  assert.ok(n.per100g.calories > 100);
 });
 
-test('an empty or control-character query makes no request', async () => {
-  mockFetch(() => json({ foods: [] }));
-  assert.equal(await searchUsda('  \u0000 ', ''), null);
-  assert.equal(calls.length, 0);
+test('queries are tried in order; empty ones are skipped', () => {
+  const n = nutritionFor([undefined, '', 'xyzzy', 'banana'], 'Banana');
+  assert.equal(n.source.kind, 'usda');
+  assert.ok(n.source.kind === 'usda' && /^Banana/.test(n.source.description));
 });
 
-test('list search returns up to the limit, skipping incomplete foods', async () => {
-  const foods = Array.from({ length: 10 }, (_, i) => food(100 + i, `Food ${i}`, i % 2 ? macros('208', 100 + i) : []));
-  mockFetch(() => json({ foods }));
-  const list = await searchUsdaList('anything', '', 3);
-  assert.deepEqual(
-    list.map((m) => m.fdcId),
-    [101, 103, 105],
-  );
+test("FoodWatch's own list by exact name beats a loose USDA match", () => {
+  // "Brown rice (dry)" is in the food list; USDA's table only loosely knows it.
+  const n = nutritionFor(['brown rice (dry)'], 'Brown rice (dry)');
+  assert.deepEqual(n.source, { kind: 'manual', from: 'catalog' });
+  assert.equal(n.sure, true);
 });
 
-test('plausible: within half to double of the estimate', () => {
-  const n = (calories: number) => ({ ...ZERO_NUTRIENTS, calories });
-  assert.equal(plausible(n(150), n(100)), true);
-  assert.equal(plausible(n(250), n(100)), false);
-  assert.equal(plausible(n(20), n(0)), true);
-  assert.equal(plausible(n(40), n(0)), false);
+test('a loose USDA match is used but not sure', () => {
+  const n = nutritionFor(['paneer tikka'], 'Paneer tikka');
+  assert.equal(n.source.kind, 'usda');
+  assert.equal(n.sure, false);
 });
 
-test('the last failure reason is kept: rate limit vs offline, cleared on success', async () => {
-  mockFetch(() => json({}, 429));
-  await searchUsda('problem rate', '');
-  assert.equal(usdaProblem(), 'rate-limit');
-  mockFetch(() => {
-    throw new TypeError('Network request failed');
-  });
-  await searchUsda('problem offline', '');
-  assert.equal(usdaProblem(), 'offline');
-  mockFetch(() => json({ foods: [] }));
-  await searchUsda('problem fixed', '');
-  assert.equal(usdaProblem(), null);
+test('a partial food-list name is the last resort, not sure', () => {
+  const n = nutritionFor(['xyzzy'], 'xyzzy shrimp');
+  assert.deepEqual(n.source, { kind: 'manual', from: 'catalog' });
+  assert.equal(n.sure, false);
 });
 
-test('answers are saved to the store and come back after a restart', async () => {
-  let saved: string | null = null;
-  const store = { load: async () => saved, save: async (s: string) => void (saved = s) };
-  setUsdaCacheStore(store);
-  try {
-    mockFetch(() => json({ foods: [food(7, 'Mango', macros('208', 60))] }));
-    await searchUsda('mango persisted', '');
-    await new Promise((r) => setTimeout(r, 1100)); // the save is debounced
-    assert.ok(String(saved as string | null).includes('Mango'));
+test('nothing known: zeros, marked for the person to fill in', () => {
+  const n = nutritionFor(['xyzzy plugh'], 'Xyzzy plugh');
+  assert.deepEqual(n.source, { kind: 'ai' });
+  assert.equal(n.sure, false);
+  assert.equal(n.per100g.calories, 0);
+});
 
-    clearUsdaCache(); // like a fresh launch
-    mockFetch(() => json({}, 429));
-    assert.equal((await searchUsda('mango persisted', ''))?.fdcId, 7);
-    assert.equal(calls.length, 0);
-  } finally {
-    setUsdaCacheStore(null);
+// Every dish the photo classifier can name gets real nutrition, so a scanned
+// dish is never a silent 0 kcal. These few have nothing close in USDA or the
+// food list; the app asks for their nutrition instead.
+const NO_NUTRITION = new Set(['takoyaki', 'dabeli', 'dhokla']);
+
+test('every classifier dish gets nutrition (Katori, USDA or the food list)', () => {
+  const missing: string[] = [];
+  for (const label of classes as string[]) {
+    const s = servingFor(label)!;
+    if (katoriPer100g(s)) continue;
+    const n = nutritionFor([s.usda, prettyDishName(label)], prettyDishName(label));
+    if (n.per100g.calories <= 0) missing.push(label);
+    else assert.ok(n.per100g.calories < 700, `${label}: ${n.per100g.calories} kcal/100 g`);
   }
-});
-
-test('a corrupt saved cache is ignored, not trusted', async () => {
-  setUsdaCacheStore({ load: async () => JSON.stringify([['bad food', { fdcId: 'x', per100g: {} }], 'nonsense']), save: async () => {} });
-  try {
-    clearUsdaCache();
-    mockFetch(() => json({ foods: [food(8, 'Good', macros('208', 10))] }));
-    assert.equal((await searchUsda('bad food', ''))?.fdcId, 8);
-  } finally {
-    setUsdaCacheStore(null);
-  }
+  assert.deepEqual(missing.sort(), [...NO_NUTRITION].sort());
 });

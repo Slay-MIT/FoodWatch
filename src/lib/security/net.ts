@@ -7,7 +7,8 @@
  *   by a crafted value.
  * - No cookies or cached credentials are sent, and every request has a timeout.
  */
-export const ALLOWED_HOSTS = new Set(['api.nal.usda.gov', 'world.openfoodfacts.org', 'huggingface.co']);
+// USDA nutrition is a table built into the app (src/lib/nutrition), so api.nal.usda.gov is not needed.
+export const ALLOWED_HOSTS = new Set(['world.openfoodfacts.org', 'huggingface.co']);
 
 export class BlockedRequestError extends Error {}
 

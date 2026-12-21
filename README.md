@@ -17,7 +17,7 @@ Everything runs on the phone: no account, no paid API, and meal photos never lea
 - **Plates with several foods.** When the classifier is unsure, or you tap "Multiple foods on
   this plate", a small on-device vision-language model lists each food with its weight in grams.
 - **Manual logging.** Search your saved foods, your pantry, a built-in list of common foods and
-  USDA FoodData Central; scan a barcode (Open Food Facts); or enter a custom food, optionally
+  about 13,000 USDA FoodData Central foods built into the app (results as you type, offline); scan a barcode (Open Food Facts); or enter a custom food, optionally
   from a photo of its nutrition label (read on the phone with Apple Vision).
 - **Daily log.** Calories against your goal plus protein, carbs, fat, fiber, sugar and sodium,
   grouped by meal. Edit, delete or "log again" any meal.
@@ -76,10 +76,14 @@ photo ─► dish classifier (Core ML) ──sure──► dish + standard servi
   [build_servings.py](scripts/servings/build_servings.py)). Indian dishes use the Katori Indian
   Food Dataset for serving grams and nutrition per 100 g; other dishes use a curated table of
   typical single servings with USDA nutrition.
-- **Nutrition.** Each food is looked up in USDA FoodData Central (Foundation and SR Legacy, per
-  100 g), falling back to the built-in catalog, and each food shows where its numbers came from
-  ([usda.ts](src/lib/usda.ts)). It works with the public `DEMO_KEY`; a free key in Settings raises
-  the rate limit.
+- **Nutrition.** Each food is looked up in a USDA FoodData Central table built into the app
+  ([usdaFoods.json](src/lib/nutrition/usdaFoods.json): Foundation Foods, SR Legacy and FNDDS
+  survey foods, about 13,000 foods per 100 g, ~325 KB compressed), falling back to the built-in
+  catalog, and each food shows where its numbers came from. Lookups run on the phone: instant,
+  offline, no key or rate limit. [foodTable.ts](src/lib/nutrition/foodTable.ts) ranks foods as
+  eaten (cooked over raw, generic over branded) and maps common names USDA spells differently
+  (curd, brinjal, roti). Rebuild the table from new USDA downloads with
+  [build_food_table.py](scripts/usda/build_food_table.py).
 - **Label photos.** Apple Vision text recognition ([modules/text-recognizer](modules/text-recognizer)),
   with table rows rebuilt from the text boxes before the label is parsed.
 - **Storage.** On the phone only: encrypted entries (one per day) and photos in the app's
@@ -106,12 +110,12 @@ native modules, so the scanner and label photos only work in the installed build
 src/app/              routes (Expo Router): tabs (Today, Pantry, Settings), add (photo),
                       log-food (manual), entry, calendar, trends, onboarding
 src/features/         calendar, foods, onboarding, pantry, scanner, trends
-src/lib/              logStore, settings, usda, recognize, ml/ (models, servings), security/
+src/lib/              logStore, settings, usda, recognize, nutrition/ (USDA table), ml/, security/
 src/ui/               design system: theme tokens and shared components (import from '../ui')
 src/components/       screen-specific pieces (DaySummary, ItemsEditor, MealPicker, ...)
 modules/              local Expo modules in Swift: dish-classifier, text-recognizer
 plugins/              config plugin that bundles the model files into the iOS app
-scripts/              Core ML conversion, serving table builder, icon generator
+scripts/              Core ML conversion, serving and USDA table builders, icon generator
 ml/                   offline model training scripts and results
 ```
 
@@ -119,7 +123,8 @@ ml/                   offline model training scripts and results
 
 - Indian dish servings and nutrition: [Katori Indian Food Dataset](https://getkatori.com/data),
   CC BY 4.0, credit getkatori.com.
-- Nutrition per 100 g: [USDA FoodData Central](https://fdc.nal.usda.gov/) (public domain).
+- Nutrition per 100 g: [USDA FoodData Central](https://fdc.nal.usda.gov/) (Foundation Foods,
+  SR Legacy, FNDDS; public domain, CC0), built into the app.
 - Packaged foods by barcode: [Open Food Facts](https://world.openfoodfacts.org/) (ODbL).
 - Model training data: Food-101 (ETH Zurich) and Nutrition5k (Google, CC BY 4.0), plus the extra
   Indian dish photos described in [ml/](ml). Base models: EfficientNetV2 (torchvision, BSD) and

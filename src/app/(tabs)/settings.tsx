@@ -7,7 +7,7 @@ import { Button, Card, ScreenHeader, SectionHeader, Switch } from '../../ui';
 import { onDeviceAvailable } from '../../lib/ml/runner';
 import { KATORI_CREDIT } from '../../lib/ml/servings';
 import { setAppLockEnabled, useAppLock } from '../../lib/security/appLock';
-import { resetOnboarding, saveGoals, saveUsdaKey, useSettings } from '../../lib/settings';
+import { resetOnboarding, saveGoals, useSettings } from '../../lib/settings';
 import { DEFAULT_GOALS, type Goals } from '../../types/log';
 import { describeError } from '../../lib/errors';
 
@@ -24,31 +24,14 @@ const GOAL_FIELDS: { key: keyof Goals; label: string; unit: string }[] = [
 export default function SettingsScreen() {
   const t = useTheme();
   const s = useSettings();
-  const [usdaKey, setUsdaKey] = useState('');
   const [goals, setGoals] = useState<Record<string, string>>({});
-
-  useEffect(() => {
-    if (!s.loaded) return;
-    setUsdaKey(s.usdaKey);
-  }, [s.loaded]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Keep the goal fields in step with saved goals (e.g. after redoing setup).
   useEffect(() => {
     if (s.loaded) setGoals(toText(s.goals));
   }, [s.loaded, s.goals]);
 
-  const [keysSaved, flashKeys] = useFlash();
   const [goalsSaved, flashGoals] = useFlash();
-
-  const saveKeys = async () => {
-    try {
-      await saveUsdaKey(usdaKey);
-    } catch (e) {
-      Alert.alert('Not saved', e instanceof Error ? e.message : 'Could not save the keys.');
-      return;
-    }
-    flashKeys();
-  };
 
   const saveGoalValues = async () => {
     const next = { ...DEFAULT_GOALS };
@@ -67,7 +50,7 @@ export default function SettingsScreen() {
   };
 
   // Re-runs the first-launch setup (body stats, activity, goal) to suggest new goals.
-  // Your food log, pantry and keys are kept.
+  // Your food log and pantry are kept.
   const redoSetup = () =>
     Alert.alert('Redo setup?', 'You will go through the first-launch questions again to get new suggested goals. Your food log and pantry are kept.', [
       { text: 'Cancel', style: 'cancel' },
@@ -88,11 +71,9 @@ export default function SettingsScreen() {
               : 'This build has no built-in food models (for example Expo Go). Install the iPhone app to recognize meal photos.'}
           </Text>
           <Text style={{ color: t.muted, marginTop: 6 }}>
-            Nutrition values come from the USDA FoodData Central database. It works without a key at a low rate limit; a free key raises it.
+            Nutrition values come from USDA FoodData Central, built into the app: about 13,000 foods and dishes, looked up on this
+            phone, with no account or key.
           </Text>
-          <Field label="USDA API key (optional)" value={usdaKey} onChange={setUsdaKey} secret placeholder="DEMO_KEY" />
-          <Link label="Get a free USDA key" url="https://fdc.nal.usda.gov/api-key-signup" />
-          <Button title={keysSaved ? 'Saved' : 'Save key'} icon={keysSaved ? 'checkmark' : undefined} onPress={saveKeys} style={styles.save} />
         </Section>
 
         <Section title="Daily goals">
@@ -115,7 +96,7 @@ export default function SettingsScreen() {
 
         <Section title="About & credits">
           <Text style={{ color: t.muted }}>
-            Nutrition per 100 g: USDA FoodData Central (public domain). Packaged foods: Open Food Facts (ODbL).
+            Nutrition per 100 g: USDA FoodData Central (Foundation Foods, SR Legacy and FNDDS; public domain), built into the app. Packaged foods: Open Food Facts (ODbL).
           </Text>
           <Text style={{ color: t.muted }}>{KATORI_CREDIT}</Text>
           <Link label="Katori Indian Food Dataset" url="https://getkatori.com/data" />
@@ -150,7 +131,7 @@ function SecuritySection() {
       </View>
       <Text style={{ color: t.muted }}>
         Asks for Face ID (or your passcode) when FoodWatch opens and after 30 seconds away. Your food log and goals are always stored
-        encrypted on this phone, and the app only talks to USDA and Open Food Facts, over HTTPS.
+        encrypted on this phone. The app only goes online to look up a packaged food's barcode on Open Food Facts and to download the food models when needed, over HTTPS.
       </Text>
     </Section>
   );
@@ -183,25 +164,6 @@ function useFlash(): [boolean, () => void] {
   return [on, flash];
 }
 
-function Field(props: { label: string; value: string; onChange: (s: string) => void; secret?: boolean; placeholder?: string }) {
-  const t = useTheme();
-  return (
-    <View style={{ gap: 4 }}>
-      <Text style={{ color: t.text, fontWeight: '600' }}>{props.label}</Text>
-      <TextInput
-        value={props.value}
-        onChangeText={props.onChange}
-        secureTextEntry={props.secret}
-        autoCapitalize="none"
-        autoCorrect={false}
-        placeholder={props.placeholder}
-        placeholderTextColor={t.faint}
-        style={[styles.input, { color: t.text, borderColor: t.border, backgroundColor: t.bg }]}
-      />
-    </View>
-  );
-}
-
 function Link({ label, url }: { label: string; url: string }) {
   const t = useTheme();
   return (
@@ -213,7 +175,6 @@ function Link({ label, url }: { label: string; url: string }) {
 
 const styles = StyleSheet.create({
   content: { paddingHorizontal: 16, paddingBottom: 48 },
-  input: { borderWidth: 1, borderRadius: 10, paddingVertical: 10, paddingHorizontal: 12, fontSize: 16 },
   goalRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   goalInput: { width: 90, borderWidth: 1, borderRadius: 8, paddingVertical: 6, paddingHorizontal: 10, textAlign: 'right', fontSize: 16 },
   save: { marginTop: 4 },

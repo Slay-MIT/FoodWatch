@@ -1,193 +1,96 @@
-import { secureFetch } from './security/net';
-import { cleanText, NutrientsSchema } from './security/validate';
+import { findCatalogFood, findCatalogFoodExact } from '../features/pantry/foodCatalog';
+import type { FoodItem } from '../types/log';
 import { ZERO_NUTRIENTS, type Nutrients } from '../types/nutrition';
+import { bestMatch, searchFoods, type TableFood } from './nutrition/foodTable';
+import { cleanText } from './security/validate';
 
 /**
- * USDA FoodData Central lookup. Searches the generic food datasets
- * (Foundation and SR Legacy), whose values are per 100 g.
- * Works with the public DEMO_KEY (low rate limit); a free personal key
- * from https://fdc.nal.usda.gov/api-key-signup raises the limit.
+ * USDA FoodData Central nutrition, from the table built into the app
+ * (src/lib/nutrition/usdaFoods.json, about 13,000 foods, public domain).
+ *
+ * Earlier versions asked USDA's web API for every food. That needed the
+ * network, shared a small free quota (DEMO_KEY: 30 lookups an hour, 50 a day)
+ * and often returned the raw version of a cooked food first. Now every lookup
+ * runs on the phone: instant, offline, no key, no limit, nothing sent anywhere.
+ * The answers are the same USDA values; only the ranking is ours (foodTable.ts).
  */
 
-const BASE = 'https://api.nal.usda.gov/fdc/v1/foods/search';
+export type UsdaMatch = {
+  fdcId: number;
+  description: string;
+  per100g: Nutrients;
+  /** 'low' when a word of the name had to be left out to find it; the app asks the person to check. */
+  confidence: 'high' | 'low';
+  /** A typical portion USDA lists for this food, when it is a sensible default amount (see usefulPortion). */
+  portion?: { grams: number; label: string };
+};
 
-type FdcNutrient = { nutrientNumber?: string; nutrientName?: string; unitName?: string; value?: number };
-type FdcFood = { fdcId: number; description: string; dataType: string; foodNutrients: FdcNutrient[] };
-
-export type UsdaMatch = { fdcId: number; description: string; per100g: Nutrients };
-
-function nutrientsFrom(food: FdcFood): Nutrients | null {
-  const byNumber = new Map<string, FdcNutrient>();
-  for (const n of food.foodNutrients ?? []) if (n.nutrientNumber) byNumber.set(n.nutrientNumber, n);
-  const val = (...nums: string[]) => {
-    for (const num of nums) {
-      const v = byNumber.get(num)?.value;
-      if (typeof v === 'number') return v;
-    }
-    return undefined;
-  };
-  // 208 = Energy (kcal); Foundation foods often report 957/958 (Atwater) instead.
-  let calories = val('208', '958', '957');
-  if (calories === undefined) {
-    const kj = (food.foodNutrients ?? []).find((n) => n.nutrientNumber === '268')?.value;
-    if (typeof kj === 'number') calories = kj / 4.184;
-  }
-  const protein = val('203');
-  const fat = val('204');
-  const carbs = val('205');
-  if (calories === undefined || protein === undefined || fat === undefined || carbs === undefined) return null;
-  return {
-    ...ZERO_NUTRIENTS,
-    calories,
-    protein,
-    fat,
-    carbs,
-    fiber: val('291') ?? 0,
-    sugar: val('269', '2000') ?? 0,
-    sodium: val('307') ?? 0,
-  };
-}
-
-const cache = new Map<string, UsdaMatch | null>();
-
-/*
- * Answers are kept on the phone between launches (the app plugs in encrypted storage
- * with setUsdaCacheStore), so a food is looked up once, not on every launch: that
- * matters with the shared DEMO_KEY's 30 lookups an hour / 50 a day.
+/**
+ * USDA's first listed portion, when it makes a sensible default amount: "1 cup",
+ * "1 serving", "1 medium". Weights ("1 lb", "3 oz"), spoons, the label unit
+ * "RACC" and long cooking-yield notes are left out, and so is anything under
+ * 15 g or over 700 g; the app then starts at 100 g.
  */
-export type UsdaCacheStore = { load(): Promise<string | null>; save(json: string): Promise<void> };
-const MAX_CACHED = 1000;
-let store: UsdaCacheStore | null = null;
-let loaded: Promise<void> | null = null;
-let saveTimer: ReturnType<typeof setTimeout> | null = null;
-
-export function setUsdaCacheStore(s: UsdaCacheStore | null) {
-  store = s;
-  loaded = null;
+export function usefulPortion(p: TableFood['portion']): UsdaMatch['portion'] {
+  if (!p || !(p.grams >= 15 && p.grams <= 700)) return undefined;
+  const label = p.label.trim();
+  if (!label || label.length > 30) return undefined;
+  if (/\b(lb|lbs|oz|fl|racc|tbsp|tsp|tablespoons?|teaspoons?|yield|roast|package|container)\b/i.test(label)) return undefined;
+  return { grams: Math.round(p.grams), label };
 }
 
-/** Forget every remembered answer (tests). */
-export function clearUsdaCache() {
-  cache.clear();
-  loaded = null;
+function toMatch(food: TableFood, confidence: 'high' | 'low'): UsdaMatch {
+  return { fdcId: food.fdcId, description: food.name, per100g: { ...food.per100g }, confidence, portion: usefulPortion(food.portion) };
 }
 
-function validMatch(m: unknown): m is UsdaMatch {
-  const o = m as UsdaMatch;
-  return !!o && typeof o.fdcId === 'number' && typeof o.description === 'string' && NutrientsSchema.safeParse(o.per100g).success;
-}
-
-function loadCache(): Promise<void> {
-  if (!store) return Promise.resolve();
-  if (!loaded) {
-    loaded = store
-      .load()
-      .then((raw) => {
-        const rows: unknown = raw ? JSON.parse(raw) : [];
-        if (!Array.isArray(rows)) return;
-        for (const r of rows) {
-          if (!Array.isArray(r) || typeof r[0] !== 'string') continue;
-          if (cache.has(r[0])) continue; // a fresher answer from this session wins
-          if (r[1] === null || validMatch(r[1])) cache.set(r[0], r[1]);
-        }
-      })
-      .catch(() => {});
-  }
-  return loaded;
-}
-
-function saveCacheSoon() {
-  if (!store) return;
-  if (saveTimer) clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => {
-    saveTimer = null;
-    const rows = [...cache].slice(-MAX_CACHED); // newest last
-    void store?.save(JSON.stringify(rows)).catch(() => {});
-  }, 1000);
-}
-
-/** Why the last USDA lookup failed, if it did: lets the app explain a missing value. */
-export type UsdaProblem = 'rate-limit' | 'offline' | null;
-let lastProblem: UsdaProblem = null;
-export function usdaProblem(): UsdaProblem {
-  return lastProblem;
-}
-
-export async function searchUsda(query: string, apiKey: string): Promise<UsdaMatch | null> {
-  const q = cleanText(query, 100).toLowerCase();
+/** The single best food for a name, or null when the table has nothing that fits. */
+export function lookupUsda(query: string): UsdaMatch | null {
+  const q = cleanText(query, 100);
   if (!q) return null;
-  await loadCache();
-  if (cache.has(q)) {
-    const hit = cache.get(q)!;
-    cache.delete(q); // keep recently used answers at the end, so trimming drops old ones
-    cache.set(q, hit);
-    return hit;
-  }
-
-  const params = new URLSearchParams({
-    query: q,
-    dataType: 'Foundation,SR Legacy',
-    pageSize: '5',
-    api_key: apiKey || 'DEMO_KEY',
-  });
-  try {
-    const res = await secureFetch(`${BASE}?${params}`, { timeoutMs: 10_000 });
-    if (!res.ok) {
-      // Don't remember failures: the next try should ask again.
-      lastProblem = res.status === 429 ? 'rate-limit' : 'offline';
-      return null;
-    }
-    const body = (await res.json()) as { foods?: FdcFood[] };
-    let match: UsdaMatch | null = null;
-    for (const food of body.foods ?? []) {
-      const per100g = nutrientsFrom(food);
-      if (per100g) {
-        match = { fdcId: food.fdcId, description: food.description, per100g };
-        break;
-      }
-    }
-    lastProblem = null;
-    cache.set(q, match);
-    saveCacheSoon();
-    return match;
-  } catch {
-    lastProblem = 'offline';
-    return null;
-  }
+  const m = bestMatch(q);
+  return m ? toMatch(m.food, m.confidence) : null;
 }
 
-/** Several matches for a search box. Uncached; callers should debounce. */
-export async function searchUsdaList(query: string, apiKey: string, limit = 6): Promise<UsdaMatch[]> {
-  const q = cleanText(query, 100).toLowerCase();
+/** Ranked foods for a search box, matching as you type. */
+export function searchUsdaList(query: string, limit = 6): UsdaMatch[] {
+  const q = cleanText(query, 100);
   if (!q) return [];
-  const params = new URLSearchParams({
-    query: q,
-    dataType: 'Foundation,SR Legacy',
-    pageSize: String(limit * 2),
-    api_key: apiKey || 'DEMO_KEY',
-  });
-  try {
-    const res = await secureFetch(`${BASE}?${params}`, { timeoutMs: 10_000 });
-    if (!res.ok) return [];
-    const body = (await res.json()) as { foods?: FdcFood[] };
-    const out: UsdaMatch[] = [];
-    for (const food of body.foods ?? []) {
-      const per100g = nutrientsFrom(food);
-      if (per100g) out.push({ fdcId: food.fdcId, description: food.description, per100g });
-      if (out.length >= limit) break;
-    }
-    return out;
-  } catch {
-    return [];
-  }
+  return searchFoods(q, limit).map((f) => toMatch(f, 'high'));
 }
 
 /**
- * Accept the USDA value only when it is in the same ballpark as Claude's estimate.
- * A search can return a raw or dried version of a cooked food, which would be far off.
+ * Nutrition per 100 g for a food on a meal, in this order:
+ * 1. a close match in the built-in USDA table (each query tried in turn);
+ * 2. FoodWatch's own food list, when it has this exact name;
+ * 3. a loose USDA match (one word left out: "paneer tikka" -> paneer);
+ * 4. the food list's nearest name ("shrimp and grits" -> shrimp).
+ * 3 and 4 come back with sure = false, so the app marks them for checking. With
+ * nothing at all: zeros and source 'ai', which the add screen flags before saving.
+ * (The food list is mostly pantry ingredients, some dry or raw, which is why a
+ * partial name match there ranks last.)
  */
-export function plausible(usda: Nutrients, ai: Nutrients): boolean {
-  if (ai.calories <= 5) return usda.calories <= 30;
-  const ratio = usda.calories / ai.calories;
-  return ratio > 0.5 && ratio < 2;
+export function nutritionFor(
+  queries: (string | undefined)[],
+  name: string,
+): { per100g: Nutrients; source: FoodItem['source']; sure: boolean } {
+  let loose: UsdaMatch | null = null;
+  for (const q of queries) {
+    const m = q ? lookupUsda(q) : null;
+    if (m?.confidence === 'high') return fromUsda(m, true);
+    loose ??= m;
+  }
+  const exact = findCatalogFoodExact(name);
+  if (exact) return fromCatalog(exact.per100g, true);
+  if (loose) return fromUsda(loose, false);
+  const near = findCatalogFood(name);
+  if (near) return fromCatalog(near.per100g, false);
+  return { per100g: { ...ZERO_NUTRIENTS }, source: { kind: 'ai' }, sure: false };
+}
+
+function fromUsda(m: UsdaMatch, sure: boolean) {
+  return { per100g: m.per100g, source: { kind: 'usda' as const, fdcId: m.fdcId, description: m.description }, sure };
+}
+
+function fromCatalog(per100g: Partial<Nutrients>, sure: boolean) {
+  return { per100g: { ...ZERO_NUTRIENTS, ...per100g }, source: { kind: 'manual' as const, from: 'catalog' as const }, sure };
 }
