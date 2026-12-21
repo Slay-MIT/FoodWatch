@@ -6,6 +6,7 @@ import { consumeFromPantry, usePantry } from '../pantryStore';
 import { useMealCaps } from '../pantrySettings';
 import { suggestMeals, type MealSuggestion } from '../suggest';
 import type { MealType } from '../types';
+import type { Submission } from '../../../lib/submission';
 import { createMealLogger, type LogOutcome } from '../mealLogger';
 import { Chips } from './Chips';
 import { MacroRow } from './MacroRow';
@@ -49,7 +50,7 @@ export function MealIdeas({ onAddFood }: { onAddFood?: () => void }) {
   const keyOf = (sg: MealSuggestion) => `${sg.recipeId}|${mealType}`;
 
   const mealDeps = (sg: MealSuggestion) => ({
-    saveMeal: (opId: string) => logSuggestedMeal(sg.name, sg.nutrition, mealType, opId),
+    saveMeal: (submission: Submission) => logSuggestedMeal(sg.name, sg.nutrition, mealType, submission),
     deduct: consumeFromPantry,
   });
 
@@ -71,9 +72,11 @@ export function MealIdeas({ onAddFood }: { onAddFood?: () => void }) {
         <View>
           {pending.map((p) => (
             <View key={p.key} style={[s.card, { marginTop: 12, borderColor: colors.warn }]}>
-              <Text style={s.title}>{p.stage === 'save' ? 'Could not confirm the meal was saved.' : 'Meal saved. Pantry could not be updated.'}</Text>
+              <Text style={s.title}>{p.stage === 'save' ? 'Could not confirm the meal was saved.' : p.stage === 'unverified' ? 'Meal saved. Pantry quantities could not be verified. Please check your pantry.' : 'Meal saved. Pantry could not be updated.'}</Text>
               <Text style={[s.muted, { marginTop: 4 }]}>
-                {p.stage === 'save'
+                {p.stage === 'unverified'
+                  ? `${p.name} (${p.calories} kcal) is in your log. The pantry may or may not have been updated, so it was not changed again.`
+                  : p.stage === 'save'
                   ? `${p.name} (${p.calories} kcal) may or may not be in your log. Retrying checks first and never adds it twice.`
                   : `${p.name} (${p.calories} kcal) is in your log. Retrying only updates the pantry; it does not log the meal again.`}
               </Text>
@@ -82,6 +85,10 @@ export function MealIdeas({ onAddFood }: { onAddFood?: () => void }) {
                   <View style={[s.button, { flex: 1 }]}>
                     <ActivityIndicator color={colors.accentText} />
                   </View>
+                ) : p.stage === 'unverified' ? (
+                  <Pressable accessibilityRole="button" onPress={() => logger.dismiss(p.key)} style={[s.button, { flex: 1 }]}>
+                    <Text style={s.buttonText}>Dismiss</Text>
+                  </Pressable>
                 ) : (
                   <>
                     <Pressable accessibilityRole="button" onPress={() => void (p.stage === 'save' ? logger.retrySave(p.key).catch(() => {}) : logger.retryPantry(p.key, consumeFromPantry))} style={[s.button, { flex: 1 }]}>

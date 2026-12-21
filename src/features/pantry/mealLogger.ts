@@ -3,24 +3,30 @@
  * This tracks them separately so a failed deduction never makes the (already saved) meal
  * look unsaved, and a retry only ever repeats the deduction.
  *
- * Guarantees: within the running app, a meal is saved at most once per attempt and its
- * deduction is applied at most once. The pending state is held in memory only, so after
- * the app is closed in the "meal saved, pantry not updated" state the pantry has to be
- * adjusted by hand (the meal itself is safe).
+ * Each Log tap creates one Submission (id, date, time) up front, before any storage call,
+ * and every retry of that tap reuses it: the id is the log entry's id (so a repeated save
+ * is recognised, never duplicated) and the date/time are fixed (so a retry after midnight
+ * still lands on the original day). A deliberate second Log tap makes a new Submission.
  *
- * Every attempt has a stable operation id (also the log entry's id). A save or deduction
- * whose result is UNKNOWN (UncertainWriteError: the write threw and the read-back failed)
- * is repeated with that same id, and the stores skip it if the original actually landed.
+ * Guarantees hold within the running app only. The pending state lives in memory: after
+ * the app is closed in the "meal saved, pantry not updated" state the pantry has to be
+ * adjusted by hand (the meal itself is safe), and an uncertain save can't be re-checked.
+ * This is not an exactly-once guarantee.
  */
-import { UncertainWriteError } from '../../lib/ambiguousWrite';
+import { UncertainWriteError, UnverifiedDeductionError } from '../../lib/ambiguousWrite';
+import { newSubmission, type Submission } from '../../lib/submission';
 
 export type Used = { itemId: string; grams: number }[];
 
 export type PendingPantry = {
   key: string;
-  /** 'save': the meal's save may or may not be stored. 'pantry': the meal is saved, the deduction is not. */
-  stage: 'save' | 'pantry';
-  opId: string;
+  /**
+   * 'save': the meal's save may or may not be stored (Check and retry).
+   * 'pantry': the meal is saved, the deduction failed (Retry / Dismiss).
+   * 'unverified': the meal is saved; whether the deduction applied can't be told (Dismiss only).
+   */
+  stage: 'save' | 'pantry' | 'unverified';
+  submission: Submission;
   name: string;
   calories: number;
   entryId: string;
@@ -32,13 +38,14 @@ export type PendingPantry = {
 export type LogOutcome =
   | { status: 'complete'; entryId: string }
   | { status: 'partial'; entryId: string; error: unknown }
-  | { status: 'uncertain'; opId: string; error: unknown }
+  | { status: 'unverified'; entryId: string }
+  | { status: 'uncertain'; submission: Submission; error: unknown }
   | { status: 'ignored' };
 
 export type MealLoggerDeps = {
-  /** Must be safe to repeat with the same `opId` (the store returns the existing entry). */
-  saveMeal: (opId: string) => Promise<{ id: string }>;
-  /** Must be safe to repeat with the same `opId`. */
+  /** Must be safe to repeat with the same submission (the store returns the existing entry). */
+  saveMeal: (submission: Submission) => Promise<{ id: string }>;
+  /** Must be safe to repeat with the same opId (the pantry skips an earlier attempt that landed). */
   deduct: (used: Used, opId: string) => Promise<void>;
 };
 
@@ -46,10 +53,7 @@ export type MealLogger = ReturnType<typeof createMealLogger>;
 
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
-let counter = 0;
-const newOpId = () => `meal-${Date.now().toString(36)}-${(counter++).toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
-
-export function createMealLogger(onChange: () => void = () => {}, makeId: () => string = newOpId) {
+export function createMealLogger(onChange: () => void = () => {}, makeSubmission: () => Submission = () => newSubmission()) {
   const saving = new Set<string>();
   const pending = new Map<string, PendingPantry>();
   const saveDeps = new Map<string, MealLoggerDeps>(); // so a save retry can run without the original card
@@ -61,22 +65,22 @@ export function createMealLogger(onChange: () => void = () => {}, makeId: () => 
 
   async function saveThenDeduct(
     key: string,
-    opId: string,
+    submission: Submission,
     meal: { name: string; calories: number },
     used: Used | null,
     deps: MealLoggerDeps,
   ): Promise<LogOutcome> {
-    const base = { key, opId, name: meal.name, calories: meal.calories, used: used ?? [], retrying: false };
+    const base = { key, submission, name: meal.name, calories: meal.calories, used: used ?? [], retrying: false };
     let saved: { id: string };
     try {
-      saved = await deps.saveMeal(opId); // confirmed failure: nothing saved, nothing deducted
+      saved = await deps.saveMeal(submission); // confirmed failure: nothing saved, nothing deducted
     } catch (error) {
       if (error instanceof UncertainWriteError) {
-        // Maybe stored, maybe not: keep the operation id and let the user repeat the same save.
-        pending.set(key, { ...base, stage: 'save', entryId: opId, error: msg(error) });
+        // Maybe stored, maybe not: keep the submission and let the user repeat the same save.
+        pending.set(key, { ...base, stage: 'save', entryId: submission.id, error: msg(error) });
         saveDeps.set(key, deps);
         publish();
-        return { status: 'uncertain', opId, error };
+        return { status: 'uncertain', submission, error };
       }
       throw error;
     }
@@ -86,10 +90,15 @@ export function createMealLogger(onChange: () => void = () => {}, makeId: () => 
       return { status: 'complete', entryId: saved.id };
     }
     try {
-      await deps.deduct(used, opId);
+      await deps.deduct(used, submission.id);
       publish();
       return { status: 'complete', entryId: saved.id };
     } catch (error) {
+      if (error instanceof UnverifiedDeductionError) {
+        pending.set(key, { ...base, stage: 'unverified', entryId: saved.id, error: msg(error) });
+        publish();
+        return { status: 'unverified', entryId: saved.id };
+      }
       pending.set(key, { ...base, stage: 'pantry', entryId: saved.id, error: msg(error) });
       publish();
       return { status: 'partial', entryId: saved.id, error };
@@ -97,7 +106,7 @@ export function createMealLogger(onChange: () => void = () => {}, makeId: () => 
   }
 
   return {
-    /** Pending pantry recoveries; a new array only when something changed. */
+    /** Pending recoveries; a new array only when something changed. */
     list: () => snapshot,
     isBusy: (key: string) => saving.has(key) || pending.has(key),
 
@@ -114,22 +123,21 @@ export function createMealLogger(onChange: () => void = () => {}, makeId: () => 
       // Guard first, before any await, so rapid taps in one tick can't both get through.
       if (saving.has(key) || pending.has(key)) return { status: 'ignored' };
       saving.add(key);
-      const opId = makeId();
       try {
-        return await saveThenDeduct(key, opId, meal, used, deps);
+        return await saveThenDeduct(key, makeSubmission(), meal, used, deps);
       } finally {
         saving.delete(key);
       }
     },
 
-    /** Repeat the save of a meal whose first save had an unknown result (same operation id, so it can't duplicate). */
+    /** Repeat the save of a meal whose first save had an unknown result (same submission, so it can't duplicate). */
     async retrySave(key: string, deps: MealLoggerDeps | undefined = saveDeps.get(key)): Promise<LogOutcome> {
       const p = pending.get(key);
       if (!p || !deps || p.stage !== 'save' || p.retrying) return { status: 'ignored' };
       pending.set(key, { ...p, retrying: true });
       publish();
       try {
-        return await saveThenDeduct(key, p.opId, { name: p.name, calories: p.calories }, p.used, deps);
+        return await saveThenDeduct(key, p.submission, { name: p.name, calories: p.calories }, p.used, deps);
       } catch (error) {
         pending.set(key, { ...p, retrying: false, error: msg(error) });
         publish();
@@ -138,20 +146,21 @@ export function createMealLogger(onChange: () => void = () => {}, makeId: () => 
     },
 
     /** Repeat only the pantry deduction for a meal that is already saved. */
-    async retryPantry(key: string, deduct: MealLoggerDeps['deduct']): Promise<'complete' | 'failed' | 'ignored'> {
+    async retryPantry(key: string, deduct: MealLoggerDeps['deduct']): Promise<'complete' | 'failed' | 'unverified' | 'ignored'> {
       const p = pending.get(key);
       if (!p || p.stage !== 'pantry' || p.retrying) return 'ignored';
       pending.set(key, { ...p, retrying: true });
       publish();
       try {
-        await deduct(p.used, p.opId);
+        await deduct(p.used, p.submission.id);
         pending.delete(key);
         publish();
         return 'complete';
       } catch (error) {
-        pending.set(key, { ...p, retrying: false, error: msg(error) });
+        const unverified = error instanceof UnverifiedDeductionError;
+        pending.set(key, { ...p, stage: unverified ? 'unverified' : 'pantry', retrying: false, error: msg(error) });
         publish();
-        return 'failed';
+        return unverified ? 'unverified' : 'failed';
       }
     },
 
@@ -160,6 +169,7 @@ export function createMealLogger(onChange: () => void = () => {}, makeId: () => 
       const p = pending.get(key);
       if (!p || p.retrying) return;
       pending.delete(key);
+      saveDeps.delete(key);
       publish();
     },
   };

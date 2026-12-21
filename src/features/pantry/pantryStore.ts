@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { serialQueue } from '../../lib/serialQueue';
 import { backupSecureItem, getSecureItem, setSecureItem } from '../../lib/security/secureStorage';
 import { listLosesItems, parsePantry } from '../../lib/security/validate';
-import { Reconciler, UncertainWriteError, writeConfirmed } from '../../lib/ambiguousWrite';
+import { Reconciler, UncertainWriteError, UnverifiedDeductionError, writeConfirmed } from '../../lib/ambiguousWrite';
 import { applyConsumption } from './consume';
 import type { CatalogFood } from './foodCatalog';
 import type { PantryItem } from './types';
@@ -44,7 +44,8 @@ const serial = serialQueue();
 /**
  * `opId` names an operation that must not be applied twice (e.g. a meal's deduction). If
  * a write for it was left uncertain, the next change first re-reads storage and, when the
- * original landed (or can't be told apart from other changes), skips it instead of repeating it.
+ * original landed it is skipped (success); if it can't be told whether it landed, it is skipped
+ * and UnverifiedDeductionError is thrown.
  */
 function mutate<T>(
   change: (items: PantryItem[]) => { next: PantryItem[]; result: T },
@@ -61,7 +62,8 @@ function mutate<T>(
     const items = await load();
     const { next, result } = change(items);
     const prior = opId ? uncertain.outcomeOf(opId) : undefined;
-    if (prior === 'landed' || prior === 'unknown') return result; // already applied: never repeat
+    if (prior === 'landed') return result; // already applied: report success, never repeat
+    if (prior === 'unknown') throw new UnverifiedDeductionError(); // can't tell: never repeat, never claim success
     const json = JSON.stringify(next);
     try {
       await writeConfirmed(() => setSecureItem(KEY, json), () => getSecureItem(KEY), json);

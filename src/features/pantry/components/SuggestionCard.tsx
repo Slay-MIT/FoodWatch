@@ -14,7 +14,7 @@ export function SuggestionCard({
   suggestion: MealSuggestion;
   onLog?: (sg: MealSuggestion, usedPantry: boolean) => Promise<LogOutcome>;
   /** Meal is saved but its pantry update is pending; recovery actions live above the list. */
-  awaiting?: 'save' | 'pantry';
+  awaiting?: 'save' | 'pantry' | 'unverified';
 }) {
   const { colors, s } = usePantryStyles();
   const [open, setOpen] = useState(false);
@@ -31,7 +31,7 @@ export function SuggestionCard({
     try {
       const r = await onLog(suggestion, usedPantry);
       if (r.status === 'complete') setLogged(usedPantry ? 'pantry' : 'only');
-      else if (r.status === 'partial') setLogged('saved'); // the meal IS saved; recovery is offered above the list
+      else if (r.status === 'partial' || r.status === 'unverified') setLogged('saved'); // the meal IS saved; recovery is offered above the list
     } catch (e) {
       Alert.alert('Could not log this meal', describeError(e)); // meal not saved, pantry untouched
     } finally {
@@ -86,7 +86,9 @@ export function SuggestionCard({
                     {awaiting
                       ? awaiting === 'save'
                         ? 'Could not confirm the meal was saved.'
-                        : 'Meal saved. Pantry could not be updated.'
+                        : awaiting === 'unverified'
+                          ? 'Meal saved. Pantry quantities could not be verified. Please check your pantry.'
+                          : 'Meal saved. Pantry could not be updated.'
                       : logged === 'pantry'
                         ? 'Meal logged and pantry updated.'
                         : logged === 'saved'

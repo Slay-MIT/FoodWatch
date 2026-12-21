@@ -18,6 +18,17 @@ export class UncertainWriteError extends Error {
   }
 }
 
+/**
+ * A deduction's earlier attempt had an unknown result and storage now matches neither the
+ * before nor the after state, so it can't be said whether it was applied. It is NOT repeated.
+ */
+export class UnverifiedDeductionError extends Error {
+  constructor() {
+    super('Pantry quantities could not be verified. Please check your pantry.');
+    this.name = 'UnverifiedDeductionError';
+  }
+}
+
 export async function writeConfirmed(
   write: () => Promise<void>,
   read: () => Promise<string | null>,
