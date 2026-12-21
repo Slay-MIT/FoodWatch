@@ -7,14 +7,21 @@ native inference library. The only live network call is the barcode lookup in Op
 
 This document walks through each part and names the files that implement it.
 
+> **Open PRs.** Text marked **(PR 31)**, **(PR 32)** and so on describes work in pull requests
+> that are open and not merged into `develop` yet. Everything unmarked is on `develop`.
+> PR 31 (quick re-log) builds on the save code from PR 37 (`submission.ts`, `addEntries`).
+
 - [1. Components](#1-components)
 - [2. Scanning a meal photo](#2-scanning-a-meal-photo)
-- [3. Nutrition lookup](#3-nutrition-lookup)
+- [3. Nutrition sources](#3-nutrition-sources)
 - [4. Manual logging, barcodes and label photos](#4-manual-logging-barcodes-and-label-photos)
 - [5. Pantry and meal ideas](#5-pantry-and-meal-ideas)
-- [6. Storage and security](#6-storage-and-security)
-- [7. Build and model pipeline](#7-build-and-model-pipeline)
-- [8. Design decisions](#8-design-decisions)
+- [6. Quick re-log (PR 31)](#6-quick-re-log-pr-31)
+- [7. Apple Health (PR 32)](#7-apple-health-pr-32)
+- [8. Storage and security](#8-storage-and-security)
+- [9. Build and model pipeline](#9-build-and-model-pipeline)
+- [10. Design decisions](#10-design-decisions)
+- [11. Known limitations](#11-known-limitations)
 
 ## 1. Components
 
@@ -83,7 +90,7 @@ flowchart TB
 | Layer | Where | What it does |
 | --- | --- | --- |
 | Routes | [src/app](../src/app) | Expo Router screens. Tabs are Today, Pantry and Settings; `add`, `log-food`, `entry`, `calendar`, `trends` and `onboarding` are stacked routes. [_layout.tsx](../src/app/_layout.tsx) loads settings, the app lock and today's log before hiding the splash screen. |
-| Features | [src/features](../src/features) | Self-contained feature folders (calendar, foods, onboarding, pantry, scanner, trends). Each exports from its own `index.ts`. |
+| Features | [src/features](../src/features) | Self-contained feature folders (calendar, foods, onboarding, pantry, scanner, trends). Each exports from its own `index.ts`. Open PRs add `relog` (PR 31) and `health` (PR 32). |
 | Core logic | [src/lib](../src/lib) | Recognition, nutrition lookup, the encrypted stores, dates and formatting. |
 | UI kit | [src/ui](../src/ui) | Theme tokens and shared components. |
 | Native modules | [modules](../modules) | Two small local Expo modules in Swift: the Core ML dish classifier and Apple Vision text recognition. |
@@ -154,7 +161,22 @@ sequenceDiagram
 4. **Look up nutrition** for each food (section 3). Items whose match is loose, or that
    matched nothing, are marked low confidence so the review screen asks the user to check.
 5. **Review and save.** The user can edit names, grams and items, switch dish chips, or change
-   the meal. `addEntry` in [logStore.ts](../src/lib/logStore.ts) stores it (section 6).
+   the meal. `addEntry` in [logStore.ts](../src/lib/logStore.ts) stores it (section 8).
+
+**Keeping the user's corrections (PR 35).** New `src/lib/mealDraft.ts` decides when a
+recognition result may change the meal on screen:
+
+- The analysis now reports `detected`: true only when the VLM actually listed foods, false when
+  the items are just the classifier's one-dish estimate. Only a genuine detection may replace
+  the meal; a fallback estimate leaves it as it is ("Could not identify additional foods").
+- The screen keeps a baseline (what recognition last produced). Anything that differs from it
+  is a correction. A result that would drop corrections asks "Replace your meal?" first and
+  changes nothing until the user accepts. Switching dish chips keeps added foods and a
+  corrected weight. This matters because analysis is slow, so the user often edits while it
+  runs, and a late result must not silently undo that.
+- Save is blocked while an analysis runs, and analysis, recognition and dish switching are
+  blocked while a save is in flight (`canSave`, `SaveGuard`). Only the latest analysis request
+  may apply (`RequestGate`).
 
 **Model lifecycle.** The VLM is loaded on first use (a second or two) and kept in memory.
 Every call goes through a one-at-a-time queue, because the native context can only run one
@@ -162,9 +184,22 @@ completion at once. Cancelling the screen calls `stopVlm`, and when the app goes
 background [_layout.tsx](../src/app/_layout.tsx) calls `releaseVlm` to free about 230 MB so iOS
 is less likely to kill the app.
 
-## 3. Nutrition lookup
+## 3. Nutrition sources
 
-All nutrition comes from tables inside the app bundle, so a lookup never touches the network.
+Not every number comes from the same place, and not all of it is offline. Each logged item
+keeps a `source` so the app can show where its numbers came from.
+
+| Source | Offline? | Used for |
+| --- | --- | --- |
+| Bundled USDA table | yes | Most foods: photo items, search, pantry items |
+| Katori serving data (bundled) | yes | Indian dishes the classifier names |
+| Built-in catalog (bundled) | yes | About 50 common foods, last fallback |
+| Saved foods ("My foods", stored on the phone) | yes | Foods the user saved before |
+| Open Food Facts | no, one HTTPS call per barcode | Packaged foods by barcode |
+| Values the user types or reads from a label photo | yes | Custom foods |
+| AI recognition | yes | Food names and grams from the models: an estimate for the user to review |
+
+For a food named by the scanner, the lookup order is:
 
 ```mermaid
 flowchart TD
@@ -194,8 +229,11 @@ flowchart TD
 - **Built-in catalog.** About 50 common foods in
   [foodCatalog.ts](../src/features/pantry/foodCatalog.ts), mostly pantry ingredients.
 
-Every logged item keeps its `source` (USDA id, Katori dish, catalog, barcode or manual), so the
-app can show where its numbers came from.
+- **Saved foods.** [myFoods.ts](../src/features/foods/myFoods.ts) keeps foods the user saved.
+  **(PR 34)** A saved food is identified by its exact barcode or its id, never by name alone:
+  two products called "Protein bar" with different barcodes or nutrition stay separate. If an id
+  and a barcode point at two different saved foods, the save is refused and nothing changes.
+  Barcodes are kept as strings so leading zeros survive.
 
 ## 4. Manual logging, barcodes and label photos
 
@@ -231,6 +269,11 @@ flowchart LR
   from the serving size when the label is per serving. Used by
   [CustomFoodForm.tsx](../src/features/foods/components/CustomFoodForm.tsx) and the pantry
   [ItemEditor.tsx](../src/features/pantry/components/ItemEditor.tsx).
+- **Label parsing rules (PR 33).** The per-100 g and per-serving columns are worked out from the
+  table's own headings, not from a "Serving size 30 g" line. Energy is read with its unit:
+  "523 kJ / 125 kcal" is one value in two units, and kJ is never read as kcal. When the
+  headings or the number of values per row don't fit a clear table, the parser rejects the
+  label (returns nothing) instead of guessing, and the user types the values.
 
 ## 5. Pantry and meal ideas
 
@@ -240,23 +283,39 @@ sequenceDiagram
   actor User
   participant MI as MealIdeas.tsx
   participant Bridge as appBridge.ts
+  participant Sug as suggest.ts
+  participant ML as mealLogger.ts (PR 37)
   participant Log as logStore.ts
   participant PS as pantryStore.ts
-  participant Sug as suggest.ts
-  participant Rec as recipes.ts
 
   User->>MI: Open Meal ideas
   MI->>Bridge: useRemainingToday()
-  Bridge->>Log: getDayTotals(today) minus goals
-  MI->>PS: usePantry()
-  MI->>Sug: suggestMeals(items, remaining, meal type, per-meal cap)
-  Sug->>Rec: 16 role-based templates
-  Sug-->>MI: ranked suggestions with nutrition and missing roles
-  User->>MI: "Cooked it" or "Log only"
-  MI->>Bridge: logSuggestedMeal(name, facts, meal)
-  Bridge->>Log: logMeal
-  opt Cooked it
-    MI->>PS: consumeFromPantry(ingredient grams)
+  Bridge->>Log: today's totals vs day budget
+  MI->>Sug: suggestMeals(pantry, remaining, meal type, per-meal cap)
+  Sug-->>MI: ranked suggestions
+  User->>MI: "Cooked it" (or "Log only")
+  MI->>ML: log(): new Submission (id, date, time)
+  ML->>Log: save meal with the submission id
+  alt Save confirmed
+    opt Cooked it
+      ML->>PS: consumeFromPantry(used, opId = submission id)
+      alt Deduction stored
+        ML-->>MI: complete
+      else Deduction failed
+        ML-->>MI: partial: meal saved, offer Retry or Dismiss
+        User->>MI: Retry
+        ML->>PS: same deduction, same opId (only the deduction repeats)
+      else Earlier deduction result unknown and storage matches neither state
+        ML-->>MI: "Pantry quantities could not be verified" (Dismiss only)
+      end
+    end
+  else Save result unknown (write threw, read-back also failed)
+    ML-->>MI: uncertain: "Check and retry"
+    User->>MI: Check and retry
+    ML->>Log: reconcile day from storage, then same submission
+    Log-->>ML: existing entry found, or saved now, never twice
+  else Save confirmed failed
+    ML-->>MI: error, nothing saved, nothing deducted
   end
 ```
 
@@ -270,8 +329,82 @@ sequenceDiagram
 - **Boundary.** [appBridge.ts](../src/features/pantry/appBridge.ts) is the only pantry file that
   reads the food log or settings, so the feature stays decoupled from the rest of the app.
 - **Meal type** comes from the clock (`mealTypeNow`).
+- **Budget (PR 32).** "Left for today" uses the same day budget as Today (`getDayGoals`), so
+  the two always agree when the Apple Health adjustment is on.
 
-## 6. Storage and security
+**Saving the meal and the pantry update (PR 37).** "Cooked it" is two writes: the meal, then
+the pantry deduction. `src/features/pantry/mealLogger.ts` tracks them separately:
+
+- Each Log tap creates one Submission (`src/lib/submission.ts`): an id, a date and a time, made
+  before the first storage call. Every retry of that tap reuses it. The id becomes the log
+  entry's id, so a repeated save finds the existing entry instead of adding a second meal, and
+  the fixed date means a retry after midnight still lands on the original day. A deliberate
+  second tap makes a new Submission.
+- A failed deduction never makes the saved meal look unsaved. Retry repeats only the
+  deduction, with the same operation id, so an earlier attempt that did land is skipped.
+- `src/lib/ambiguousWrite.ts` tells "not stored" from "unknown": when a write throws it reads
+  the key back, and only when that read also fails is the write uncertain. An uncertain key is
+  not changed from the in-memory copy until it has been re-read from storage (`Reconciler`).
+  The add and log-food screens use the same rules for their Save button (`draftSave.ts`): an
+  unknown result locks the draft until the user checks.
+- **Limits, stated plainly:** the pending state lives in memory and does not survive an app
+  restart. After a restart in the "meal saved, pantry not updated" state, the pantry has to be
+  fixed by hand (the meal is safe), and an uncertain save can no longer be re-checked. This is
+  not an exactly-once guarantee.
+
+## 6. Quick re-log (PR 31)
+
+A "Log again" row on Today and Add food (`src/features/relog/`).
+
+- **Ranking** (`quickPicks.ts`, pure and unit tested). First, yesterday's meal in the current
+  slot as one tap. Then meals from the last 14 days, grouped by what is in them (same food
+  names, grams rounded to 5 g, same nutrition per 100 g, so two brands with the same name stay
+  apart), ranked by how often, how recently, and whether they are usually eaten in this slot.
+- **"Rest of yesterday's breakfast."** Matching is count-based within one meal slot: each of
+  today's entries cancels at most one matching entry from yesterday, so two coffees yesterday
+  and one today leaves one coffee. A dinner coffee does not count against breakfast.
+- **One write.** All entries of a pick are saved with `addEntries` in a single day-level write,
+  all or nothing, under one Submission. "Try again" after a failure reuses it, so a retry
+  after a write that did land cannot add the meal twice. A second tap while saving is ignored.
+- **Undo** (Today only, for 8 seconds) deletes exactly the entries that re-log created, by id,
+  in one write. If undo fails, the entries stay and the user is told how to delete them.
+- **Depends on PR 37**, which adds `submission.ts` and the `addEntries` / `deleteEntries`
+  store functions this uses.
+
+## 7. Apple Health (PR 32)
+
+```mermaid
+flowchart LR
+  HK[("Apple Health")] -->|"read only: active energy, workouts"| Kit["healthKit.ts"]
+  Kit --> Core["healthCore.ts<br/>state and day readings"]
+  Core --> Show["Today: active kcal line,<br/>Workouts card"]
+  Core --> Budget["budget.ts<br/>effective day budget"]
+  Goal["Stored calorie goal"] --> Budget
+  Budget --> Today["Today"]
+  Budget --> PantryLeft["Pantry: left for today"]
+  Goal --> Hist["Calendar and Trends<br/>labelled base goal"]
+```
+
+- **Read only.** Permissions are read access to active energy and workouts. FoodWatch never
+  writes to Apple Health, and does not store Health data itself; it re-reads it (after 5
+  minutes, or when the app returns to the front) and stops showing a reading older than 30
+  minutes.
+- **Two separate settings.** "Show activity from Apple Health" only shows activity.
+  "Add extra activity to my calorie budget" is off by default. When on, it adds only activity
+  beyond what the goal already assumes for the user's activity level, never subtracts on a
+  quiet day, and is never applied to a goal typed in by hand (the app says why). The settings
+  screen calls it an estimate, not medical advice.
+- **One budget.** Today and the pantry use the same effective day budget (`useDayBudget`,
+  `getDayGoals`); the stored goal never changes. Calendar and Trends keep using the stored
+  goal, labelled "base goal", because no goal history is kept.
+- **States.** Off, on, unsupported (Expo Go, web, no Health on the device) and no-entitlement
+  (the installed app lacks the HealthKit permission). Each day's energy and workouts are read
+  separately and can each be measured, have no data, or fail, so one failing does not hide the
+  other. iOS does not tell apps about a denied permission, so a denial looks like no data.
+- **Entitlement after sideloading.** See section 9: a re-signing tool can drop the HealthKit
+  entitlement; the app then shows the no-entitlement state and everything else keeps working.
+
+## 8. Storage and security
 
 ```mermaid
 flowchart LR
@@ -304,7 +437,8 @@ flowchart LR
   never synced to another device. Each value is sealed with AES-GCM and the storage key is
   passed as additional data, so a value copied to another key will not decrypt.
 - **Safe reads.** [secureStorage.ts](../src/lib/security/secureStorage.ts) migrates old plain
-  values, and if a value will not decrypt it keeps a backup copy before treating it as empty.
+  values. If a value will not decrypt it tries to keep a backup copy, then treats it as empty.
+  The backup is best-effort: some paths ignore a failed backup, so it is not guaranteed yet.
   A locked keychain is reported as an error instead of "no data", so the next save cannot
   overwrite good data.
 - **Safe writes.** [serialQueue.ts](../src/lib/serialQueue.ts) runs writes to the same key one
@@ -327,7 +461,7 @@ flowchart LR
 
 More detail in [SECURITY.md](../SECURITY.md).
 
-## 7. Build and model pipeline
+## 9. Build and model pipeline
 
 ```mermaid
 flowchart LR
@@ -366,10 +500,18 @@ flowchart LR
 - **Bundling.** [withBundledModels.js](../plugins/withBundledModels.js) copies the models into the
   generated Xcode project's resources. If they are missing (local builds), it warns and skips,
   and the app falls back to manual entry.
-- **Release.** The unsigned `.ipa` is published to the `develop-latest` release and installed
-  with Sideloadly. See [INSTALL_IPHONE.md](INSTALL_IPHONE.md).
+- **Signing, in three separate steps.**
+  1. Xcode builds the app **unsigned** (`CODE_SIGNING_ALLOWED=NO`); no Apple account in CI.
+  2. **(PR 32)** CI then signs it **ad hoc** (`codesign --sign -`, no certificate) only to embed
+     the HealthKit entitlement, and fails the build if the entitlement is missing. An ad-hoc
+     signature does not let the app run on an iPhone by itself.
+  3. **Sideloadly** (or SideStore) re-signs it with the user's free Apple ID on install. These
+     tools copy entitlements from the app's existing signature, and some may drop them, in
+     which case Apple Health is unavailable but the rest of the app works.
+- **Release.** The `.ipa` is published to the `develop-latest` release and installed with
+  Sideloadly. See [INSTALL_IPHONE.md](INSTALL_IPHONE.md).
 
-## 8. Design decisions
+## 10. Design decisions
 
 - **On-device only.** Photos never leave the phone and nothing costs money. The trade-off is a
   larger app (about 270 MB of models) and smaller models than a cloud API would use.
@@ -383,3 +525,20 @@ flowchart LR
   output parsing are plain TypeScript with no React Native imports, so they run under Node's
   test runner ([src/**/__tests__](../src/lib/__tests__)). Native code is limited to two small
   Swift modules and `llama.rn`, each loaded lazily so Expo Go and tests still run without them.
+
+## 11. Known limitations
+
+Only ones confirmed in the code or its own docs:
+
+- The scanner, label photos and Apple Health need the installed iPhone build; Expo Go and the
+  web build fall back to manual entry.
+- Unreadable stored data is backed up best-effort only (section 8).
+- **(PR 37)** Save and pantry recovery state is in memory only: lost on app restart, not
+  exactly-once.
+- **(PR 32)** Apple Health has not been checked on a device yet (see
+  `docs/APPLE_HEALTH_CHECKLIST.md` in that PR). The baseline for the budget adjustment uses an
+  estimated digestion share, marked as a guess in `budget.ts`. Calendar and Trends do not
+  include activity because no goal history is kept.
+- A free Apple ID signature lasts 7 days, so the app must be re-signed weekly.
+- `secureFetch` still allow-lists `huggingface.co` for the switched-off model downloader in
+  `src/features/scanner`.

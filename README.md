@@ -41,8 +41,10 @@ Everything runs on the phone: no account, no paid API, and meal photos never lea
 FoodWatch is installed as a real standalone app, not run inside Expo Go. No Mac and no paid Apple
 Developer account are needed.
 
-1. Every merge into `develop` builds an unsigned app on a free GitHub macOS runner
-   ([ios-build.yml](.github/workflows/ios-build.yml)). The newest build is always at
+1. Every merge into `develop` builds the app without an Apple signature on a free GitHub macOS
+   runner ([ios-build.yml](.github/workflows/ios-build.yml)); Sideloadly signs it with your
+   Apple ID in step 3. (PR 32 adds an ad-hoc signature in CI only to carry the Apple Health
+   permission.) The newest build is always at
    https://github.com/Slay-MIT/FoodWatch/releases/download/develop-latest/FoodWatch.ipa
 2. On a Windows PC, install iTunes from apple.com (the website installer, not the Microsoft
    Store app), iCloud for Windows (Apple now offers it only through the Microsoft Store) and
@@ -79,7 +81,10 @@ flowchart LR
 
 The full write-up, with diagrams for each flow (scan, nutrition lookup, barcode and label
 photos, pantry suggestions, storage and security, build and model pipeline) and the files
-behind each step, is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). In short:
+behind each step, is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). It also covers open,
+unmerged PRs, labelled by number: quick re-log (PR 31), Apple Health activity (PR 32), label
+parsing (PR 33), saved-food identity (PR 34), keeping meal corrections (PR 35) and safe
+meal and pantry saves (PR 37). In short:
 
 - **Dish classifier.** EfficientNetV2-S trained on Food-101 plus 27 Indian dishes. The weights
   live in the `models-v2` GitHub release. CI converts them to Core ML on the macOS runner
