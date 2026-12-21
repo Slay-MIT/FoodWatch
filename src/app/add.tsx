@@ -12,6 +12,7 @@ import { describeError } from '../lib/errors';
 import { cleanText } from '../lib/security/validate';
 import { dayKey, mealForTime } from '../lib/dates';
 import { addEntry, itemNutrients } from '../lib/logStore';
+import { isDraftEdited, MEAL_KEPT, planPlateResult, switchPrimaryDish, type Draft } from '../lib/mealDraft';
 import { stopVlm } from '../lib/ml/runner';
 import { analyzePlate, dishItem, recognizeMeal } from '../lib/recognize';
 import type { FoodItem, Meal } from '../types/log';
@@ -51,10 +52,19 @@ export default function AddMealScreen() {
   /** 'dish': one dish at a standard serving (size picker); 'plate': the VLM's list of foods. */
   const [mode, setMode] = useState<'dish' | 'plate'>('plate');
   const [dish, setDish] = useState<DishGuess>();
+  /** The main dish's item in 'dish' mode, so side foods the person adds are never mistaken for it. */
+  const [primaryId, setPrimaryId] = useState<string>();
   const [switching, setSwitching] = useState(false);
   const [meal, setMeal] = useState<Meal>(mealForTime());
   const [saving, setSaving] = useState(false);
   const started = useRef(false);
+  // The title and items as recognition last produced them: anything different is the person's correction.
+  const baseline = useRef<Draft>({ title: '', items: [] });
+  // Latest values for async code (a closure would see the meal as it was when the request started).
+  const live = useRef<Draft>({ title: '', items: [] });
+  live.current = { title, items };
+  // Bumped when a plate request starts and when the screen closes; an older request is ignored.
+  const plateRequest = useRef(0);
   const navigation = useNavigation();
 
   /**
@@ -104,6 +114,8 @@ export default function AddMealScreen() {
       setDishes(r.dishes);
       setMode(r.mode);
       setDish(r.mode === 'dish' ? r.dishes[0] : undefined);
+      setPrimaryId(r.mode === 'dish' ? r.items[0]?.id : undefined);
+      baseline.current = { title: r.title, items: r.items };
       setPhase({ kind: 'review' });
     } catch (e) {
       setPhase({ kind: 'error', message: describeError(e) });
@@ -115,6 +127,7 @@ export default function AddMealScreen() {
   // presents this sheet and closes whatever was already on screen: the camera vanishes,
   // its promise never settles, and the screen sits on a spinner.
   useEffect(() => {
+    const request = plateRequest;
     const launch = () => {
       if (started.current) return;
       started.current = true;
@@ -128,23 +141,44 @@ export default function AddMealScreen() {
     return () => {
       unsubscribe();
       clearTimeout(timer);
+      request.current++; // closed: a plate result that arrives later is dropped
       // Closed mid-analysis: stop the food model so the next photo doesn't wait on (or collide with) this one.
       void stopVlm();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  /** A dish chip was tapped: log that dish at a standard serving, sized with the picker. */
+  /**
+   * A dish chip was tapped: that dish at a standard serving becomes the main dish. Foods the
+   * person added stay, and a weight they corrected on the main dish carries over. After a
+   * plate detection (no single main dish) it replaces the foods, asking first if they were edited.
+   */
   async function pickDish(d: DishGuess) {
     setTitle(d.name);
     if (!servingFor(d.label ?? d.name)) return; // no standard serving: just rename
     setSwitching(true);
     try {
       const item = dishItem(d, 'medium');
-      setItems([item]);
-      setDish(d);
-      setMode('dish');
-      setNotes('Pick the portion size, or type the grams.');
+      const asDish = (next: FoodItem[], base: Draft, id: string) => {
+        setItems(next);
+        baseline.current = base;
+        setPrimaryId(id);
+        setDish(d);
+        setMode('dish');
+        setNotes('Pick the portion size, or type the grams.');
+      };
+      if (primaryId) {
+        const next = switchPrimaryDish(live.current, baseline.current, primaryId, item);
+        asDish(next.items, next.baseline, item.id);
+      } else if (!isDraftEdited(live.current, baseline.current)) {
+        asDish([item], { title: d.name, items: [item] }, item.id);
+      } else {
+        const previousTitle = live.current.title;
+        confirmReplace(
+          () => asDish([item], { title: d.name, items: [item] }, item.id),
+          () => setTitle(previousTitle),
+        );
+      }
     } catch (e) {
       Alert.alert('Could not look up this dish', describeError(e));
     } finally {
@@ -154,33 +188,47 @@ export default function AddMealScreen() {
 
   function pickSize(size: PortionSize) {
     const serving = dish && servingFor(dish.label ?? dish.name);
-    if (!serving || items.length !== 1) return;
+    const primary = items.find((i) => i.id === primaryId);
+    if (!serving || !primary) return;
     const grams = portionGrams(serving.grams, size);
-    setItems([{ ...items[0], grams, portion: portionText(serving, size, grams) }]);
+    setItems(items.map((i) => (i.id === primary.id ? { ...i, grams, portion: portionText(serving, size, grams) } : i)));
+  }
+
+  /** Corrections would be lost: the person decides. */
+  function confirmReplace(onReplace: () => void, onKeep?: () => void) {
+    Alert.alert('Replace your meal?', 'You changed this meal. Replacing it removes your changes.', [
+      { text: 'Keep current meal', style: 'cancel', onPress: onKeep },
+      { text: 'Replace meal', style: 'destructive', onPress: onReplace },
+    ]);
   }
 
   /** "Multiple foods on this plate": ask the VLM for every food and its grams. */
   async function analyzeAsPlate() {
     if (!photoUri) return;
-    setPhase({ kind: 'working', stage: 'analyzing' });
+    const request = ++plateRequest.current;
+    setSwitching(true); // the meal stays on screen (and editable) while the model works
     try {
-      const r = await analyzePlate({
-        photoUri,
-        dishes,
-        onStage: (stage) => setPhase({ kind: 'working', stage }),
-      });
-      if (r.items.length) {
+      const r = await analyzePlate({ photoUri, dishes });
+      if (request !== plateRequest.current) return; // closed, or a newer request started
+      // Judged against the meal as it is now, so edits made while this ran are protected.
+      const decision = planPlateResult(live.current, baseline.current, r);
+      const replace = () => {
+        setTitle(r.title);
         setItems(r.items);
         setNotes(r.notes);
         setMode('plate');
         setDish(undefined);
-      } else {
-        Alert.alert('No separate foods found', 'Keeping the dish. You can add foods by hand below.');
-      }
+        setPrimaryId(undefined);
+        baseline.current = { title: r.title, items: r.items };
+      };
+      if (decision.action === 'keep') Alert.alert('Meal unchanged', decision.message);
+      else if (decision.action === 'replace') replace();
+      else confirmReplace(replace);
     } catch (e) {
-      Alert.alert('Could not check the plate', describeError(e));
+      if (request === plateRequest.current) Alert.alert('Could not check the plate', `${describeError(e)} ${MEAL_KEPT}`);
+    } finally {
+      if (request === plateRequest.current) setSwitching(false);
     }
-    setPhase({ kind: 'review' });
   }
 
   /** Foods with no nutrition found (an estimate of 0 kcal; a real 0 like water comes from USDA): never save those silently. */
@@ -271,13 +319,14 @@ export default function AddMealScreen() {
                 No nutrition found for {missing.map((i) => i.name).join(', ')}. {missingReason()}
               </Text>
             ) : null}
-            {mode === 'dish' && dish ? <PortionPicker dish={dish} item={items.length === 1 ? items[0] : undefined} onPick={pickSize} /> : null}
+            {mode === 'dish' && dish ? <PortionPicker dish={dish} item={items.find((i) => i.id === primaryId)} onPick={pickSize} /> : null}
             {mode === 'dish' ? (
               <Button
                 title="Multiple foods on this plate"
                 variant="ghost"
                 icon="layers-outline"
                 onPress={analyzeAsPlate}
+                loading={switching}
                 disabled={switching}
               />
             ) : null}

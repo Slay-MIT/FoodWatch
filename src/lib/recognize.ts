@@ -18,6 +18,8 @@ export type Recognition = {
    * serving, sized with Small / Medium / Large. 'plate': the VLM listed the foods.
    */
   mode: 'dish' | 'plate';
+  /** True when the foods are a real plate detection, false for a classifier fallback estimate. */
+  detected: boolean;
 };
 
 type Stage = 'analyzing' | 'looking-up';
@@ -43,6 +45,7 @@ export async function recognizeMeal(opts: { photoUri: string; onStage?: (stage: 
       items: [dishItem(top, 'medium')],
       dishes,
       mode: 'dish',
+      detected: false,
     };
   }
   return analyzePlate({ ...opts, dishes });
@@ -85,6 +88,7 @@ export async function analyzePlate(opts: {
     items,
     dishes: analysis.dishes,
     mode: 'plate',
+    detected: analysis.detected,
   };
 }
 
