@@ -115,3 +115,41 @@ test('missing headings with inconsistent row counts are rejected', () => {
   assert.equal(parseNutritionLabel(lines('Per 100 g', 'Energy 400 kcal', 'Protein 10 g 3 g', 'Carbohydrate 60 g', 'Fat 12 g')), null);
   assert.equal(parseNutritionLabel(lines('Serving size 30 g', 'Energy 400 kcal 120 kcal', 'Protein 10 g', 'Carbohydrate 60 g', 'Fat 12 g')), null);
 });
+
+const HDR = ['Serving size 30 g', 'Per 100 g   Per serving'];
+const MACROS = ['Protein 10 g 3 g', 'Carbohydrate 60 g 18 g', 'Total Fat 12 g 3.6 g'];
+
+test('unit before the numbers: "Energy kJ 1674 502" is converted, never read as kcal', () => {
+  const r = parseNutritionLabel(lines(...HDR, 'Energy kJ 1674 502', ...MACROS))!;
+  assert.equal(r.per100g.calories, Math.round(1674 / 4.184));
+  assert.equal(kcalEaten(lines(...HDR, 'Energy kJ 1674 502', ...MACROS), 30), Math.round((Math.round(1674 / 4.184) * 30) / 100));
+});
+
+test('"Energy kcal 400 120" and "Energy 1674 kJ 502 kJ" use the per 100 g column', () => {
+  assert.equal(parseNutritionLabel(lines(...HDR, 'Energy kcal 400 120', ...MACROS))!.per100g.calories, 400);
+  assert.equal(parseNutritionLabel(lines(...HDR, 'Energy 1674 kJ 502 kJ', ...MACROS))!.per100g.calories, 400);
+});
+
+test('prefix-unit energy, reversed columns', () => {
+  const r = parseNutritionLabel(lines('Serving size 30 g', 'Per serving   Per 100 g', 'Energy kcal 120 400', 'Protein 3 g 10 g', 'Carbohydrate 18 g 60 g', 'Fat 3.6 g 12 g'))!;
+  assert.equal(r.per100g.calories, 400);
+});
+
+test('prefix-unit energy with one value for two columns is rejected', () => {
+  assert.equal(parseNutritionLabel(lines(...HDR, 'Energy kJ 1674', ...MACROS)), null);
+});
+
+test('unitless two-value energy with no headings is rejected', () => {
+  assert.equal(parseNutritionLabel(lines('Serving size 30 g', 'Energy 400 120', 'Protein 3 g', 'Carbohydrate 18 g', 'Total Fat 3.6 g')), null);
+});
+
+test('single-column prefix-unit energy and unitless single value still work', () => {
+  assert.equal(parseNutritionLabel(lines('Per 100 g', 'Energy kJ 1674', 'Protein 10 g', 'Carbohydrate 60 g', 'Fat 12 g'))!.per100g.calories, 400);
+  assert.equal(parseNutritionLabel(lines('Serving size 30 g', 'Energy 120', 'Protein 3 g', 'Carbohydrate 18 g', 'Fat 3.6 g'))!.per100g.calories, 400);
+});
+
+test('OCR whitespace and explicit zero energy columns', () => {
+  const r = parseNutritionLabel(lines('Per 100 g  Per serving', 'Energy   kJ    1674    502', 'Protein 0 g 0 g', 'Carbohydrate 0 g 0 g', 'Fat 0 g 0 g'))!;
+  assert.equal(r.per100g.calories, 400);
+  assert.equal(r.per100g.protein, 0);
+});

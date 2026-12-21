@@ -61,28 +61,37 @@ export function parseNutritionLabel(text: string): LabelParse | null {
     return twoCol ? (nums.length >= 2 ? nums[column] : undefined) : nums[0];
   };
 
-  // Energy: unit-aware extraction first. "523 kJ / 125 kcal" is one value in two units, not two
-  // columns, so a row that carries any kcal/kJ value never falls back to generic numbers.
+  // Energy: unit-aware extraction, with the unit either after ("125 kcal") or before ("kJ 1674 502")
+  // the numbers. "523 kJ / 125 kcal" is one value in two units, not two columns, and kJ is never
+  // read as kcal. The row's value count must match the table structure, otherwise reject.
   let calories: number | undefined;
   let energyAmbiguous = false;
-  const kcalLine = findLine(lines, /kcal/);
-  const kjLine = findLine(lines, /\d\s*kj\b/);
-  const kcals = kcalLine
-    ? [...kcalLine.matchAll(/(\d+(?:[.,]\d+)?)\s*kcal/g)].map((m) => toNum(m[1]))
-    : [];
-  const kcalsBefore = kcalLine && !kcals.length ? [...kcalLine.matchAll(/kcal\s*(\d+(?:[.,]\d+)?)/g)].map((m) => toNum(m[1])) : [];
-  const kcalList = kcals.length ? kcals : kcalsBefore;
-  const kjs = kjLine ? [...kjLine.matchAll(/(\d+(?:[.,]\d+)?)\s*kj\b/g)].map((m) => toNum(m[1])) : [];
-  const unitList = kcalList.length ? kcalList : kjs;
-  if (unitList.length) {
-    // Two columns need a value for each; without headings, two values can't be placed.
-    if (twoCol ? unitList.length < 2 : unitList.length > 1) energyAmbiguous = true;
-    else {
-      const v = unitList[twoCol ? column : 0];
-      calories = kcalList.length ? v : v / 4.184;
+  const energyLine = lines.find((l) => /energy|calories|kcal|\bkj\b/.test(l) && !/from fat/.test(l) && /\d/.test(l));
+  if (energyLine) {
+    const vals: Record<'kcal' | 'kj', number[]> = { kcal: [], kj: [] };
+    const suffix = [...energyLine.matchAll(/(\d+(?:[.,]\d+)?)\s*(kcal|kj)\b/g)];
+    if (suffix.length) {
+      for (const m of suffix) vals[m[2] as 'kcal' | 'kj'].push(toNum(m[1]));
+    } else {
+      // Unit first: its numbers run until the next unit word.
+      const marks = [...energyLine.matchAll(/\b(kcal|kj)\b/g)];
+      marks.forEach((m, i) => {
+        const end = i + 1 < marks.length ? marks[i + 1].index : energyLine.length;
+        vals[m[1] as 'kcal' | 'kj'].push(...lineNumbers(energyLine.slice((m.index ?? 0) + m[0].length, end)));
+      });
+      if (!marks.length) {
+        // No unit printed ("Calories 230", "Energy 250"): assumed kcal, as before.
+        const k = energyLine.search(/calories|energy/);
+        vals.kcal = lineNumbers(k >= 0 ? energyLine.slice(k) : energyLine);
+      }
     }
-  } else {
-    calories = pick(findLine(lines, /calories|energy/, /from fat/), /calories|energy/);
+    const useKcal = vals.kcal.length > 0;
+    const list = useKcal ? vals.kcal : vals.kj;
+    if (twoCol ? list.length < 2 : list.length > 1) energyAmbiguous = true;
+    else if (list.length) {
+      const v = list[twoCol ? column : 0];
+      calories = useKcal ? v : v / 4.184;
+    }
   }
 
   const protein = pick(findLine(lines, /protein/), /protein/);
