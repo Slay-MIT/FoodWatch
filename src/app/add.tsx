@@ -11,7 +11,10 @@ import { useTheme } from '../components/theme';
 import { describeError } from '../lib/errors';
 import { cleanText } from '../lib/security/validate';
 import { dayKey, mealForTime } from '../lib/dates';
-import { addEntry, itemNutrients } from '../lib/logStore';
+import { itemNutrients } from '../lib/logStore';
+import { useDraftSaver } from '../lib/useDraftSaver';
+import { checkDraft, confirmLeave, runDraftSave } from '../lib/draftUi';
+import { DraftLockBanner } from '../components/DraftLockBanner';
 import { stopVlm } from '../lib/ml/runner';
 import { analyzePlate, dishItem, recognizeMeal } from '../lib/recognize';
 import type { FoodItem, Meal } from '../types/log';
@@ -53,7 +56,9 @@ export default function AddMealScreen() {
   const [dish, setDish] = useState<DishGuess>();
   const [switching, setSwitching] = useState(false);
   const [meal, setMeal] = useState<Meal>(mealForTime());
-  const [saving, setSaving] = useState(false);
+  const saver = useDraftSaver(date);
+  const saving = saver.state() === 'saving';
+  const locked = saver.state() === 'locked';
   const started = useRef(false);
   const navigation = useNavigation();
 
@@ -199,23 +204,14 @@ export default function AddMealScreen() {
     );
   }
 
-  async function doSave() {
-    setSaving(true);
-    try {
-      await addEntry({
-        date,
-        time: new Date().toISOString(),
-        meal,
-        title: cleanText(title, 200) || items.map((i) => i.name).join(', ').slice(0, 200),
-        photoUri: keptPhotoUri ?? photoUri,
-        items,
-      });
-      router.back();
-    } catch (e) {
-      Alert.alert('Could not save', describeError(e));
-      setSaving(false);
-    }
-  }
+  // The Submission (id, date, time) is made on the first Save press and reused by every retry.
+  const build = () => ({
+    meal,
+    title: cleanText(title, 200) || items.map((i) => i.name).join(', ').slice(0, 200),
+    photoUri: keptPhotoUri ?? photoUri,
+    items,
+  });
+  const doSave = () => runDraftSave(saver, build);
 
   const totals = sumNutrients(items.map(itemNutrients));
 
@@ -223,11 +219,13 @@ export default function AddMealScreen() {
     <SafeAreaView style={{ flex: 1, backgroundColor: t.bg }} edges={['top']}>
       <ScreenHeader
         title="Log a meal"
-        left={{ label: 'Cancel', onPress: () => router.back() }}
-        right={phase.kind === 'review' ? { label: 'Save', primary: true, onPress: save, disabled: saving || !items.length } : undefined}
+        left={{ label: 'Cancel', onPress: () => confirmLeave(saver, phase.kind === 'review' && items.length > 0) }}
+        right={phase.kind === 'review' ? { label: 'Save', primary: true, onPress: save, disabled: saving || locked || !items.length } : undefined}
       />
       <KeyboardAvoidingView behavior="padding" style={{ flex: 1 }}>
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+        {locked ? <DraftLockBanner onCheck={() => void checkDraft(saver, build)} onDiscard={() => confirmLeave(saver, true)} /> : null}
+        <View pointerEvents={locked ? 'none' : 'auto'} style={locked ? { opacity: 0.5 } : undefined}>
         {photoUri ? <Image source={{ uri: photoUri }} style={styles.photo} contentFit="cover" /> : null}
 
         {phase.kind === 'picking' && !phase.launched ? <ActivityIndicator style={{ marginTop: 40 }} /> : null}
@@ -284,9 +282,10 @@ export default function AddMealScreen() {
             <TotalsLine n={totals} />
             <MealPicker value={meal} onChange={setMeal} />
             <ItemsEditor items={items} onChange={setItems} />
-            <Button title="Save to log" onPress={save} loading={saving} disabled={!items.length} />
+            <Button title="Save to log" onPress={save} loading={saving} disabled={!items.length || locked} />
           </>
         ) : null}
+        </View>
       </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>

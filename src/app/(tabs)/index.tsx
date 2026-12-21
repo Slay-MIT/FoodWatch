@@ -11,7 +11,8 @@ import { useTheme } from '../../components/theme';
 import { QuickRelog } from '../../features/relog';
 import { dayKey, dayLabel, longDate, mealForTime, shiftDay } from '../../lib/dates';
 import { grams, kcal } from '../../lib/format';
-import { dayNutrients, deleteEntry, entryNutrients, logAgain, useDayEntries } from '../../lib/logStore';
+import { dayNutrients, deleteEntry, entryNutrients, useDayEntries } from '../../lib/logStore';
+import { logMealAgain } from '../../lib/logAgainUi';
 import { describeError } from '../../lib/errors';
 import { useSettings } from '../../lib/settings';
 import { MEAL_LABELS, MEALS, type LogEntry } from '../../types/log';
@@ -161,12 +162,12 @@ function entryActions(entry: LogEntry) {
   const today = entry.date === dayKey();
   const again = today ? 'Log again' : 'Log again today';
   const run = async (choice: 'again' | 'delete') => {
+    if (choice === 'again') return void (await logMealAgain(entry));
     try {
-      if (choice === 'again') await logAgain(entry);
-      else await deleteEntry(entry.date, entry.id);
+      await deleteEntry(entry.date, entry.id);
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
     } catch (e) {
-      Alert.alert(choice === 'again' ? 'Could not log it again' : 'Could not delete', describeError(e));
+      Alert.alert('Could not delete', describeError(e));
     }
   };
   Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
