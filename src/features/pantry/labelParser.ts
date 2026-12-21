@@ -61,35 +61,47 @@ export function parseNutritionLabel(text: string): LabelParse | null {
     return twoCol ? (nums.length >= 2 ? nums[column] : undefined) : nums[0];
   };
 
-  // Energy: prefer a number next to "kcal"; otherwise a "calories" row.
+  // Energy: unit-aware extraction first. "523 kJ / 125 kcal" is one value in two units, not two
+  // columns, so a row that carries any kcal/kJ value never falls back to generic numbers.
   let calories: number | undefined;
+  let energyAmbiguous = false;
   const kcalLine = findLine(lines, /kcal/);
-  if (kcalLine) {
-    const kcals = [...kcalLine.matchAll(/(\d+(?:[.,]\d+)?)\s*kcal/g)].map((m) => toNum(m[1]));
-    const before = [...kcalLine.matchAll(/kcal\s*(\d+(?:[.,]\d+)?)/g)].map((m) => toNum(m[1]));
-    const list = kcals.length ? kcals : before;
-    calories = twoCol ? (list.length >= 2 ? list[column] : undefined) : list[0];
+  const kjLine = findLine(lines, /\d\s*kj\b/);
+  const kcals = kcalLine
+    ? [...kcalLine.matchAll(/(\d+(?:[.,]\d+)?)\s*kcal/g)].map((m) => toNum(m[1]))
+    : [];
+  const kcalsBefore = kcalLine && !kcals.length ? [...kcalLine.matchAll(/kcal\s*(\d+(?:[.,]\d+)?)/g)].map((m) => toNum(m[1])) : [];
+  const kcalList = kcals.length ? kcals : kcalsBefore;
+  const kjs = kjLine ? [...kjLine.matchAll(/(\d+(?:[.,]\d+)?)\s*kj\b/g)].map((m) => toNum(m[1])) : [];
+  const unitList = kcalList.length ? kcalList : kjs;
+  if (unitList.length) {
+    // Two columns need a value for each; without headings, two values can't be placed.
+    if (twoCol ? unitList.length < 2 : unitList.length > 1) energyAmbiguous = true;
+    else {
+      const v = unitList[twoCol ? column : 0];
+      calories = kcalList.length ? v : v / 4.184;
+    }
+  } else {
+    calories = pick(findLine(lines, /calories|energy/, /from fat/), /calories|energy/);
   }
-  // Energy printed only in kJ (common outside the US): convert, never read kJ as kcal.
-  if (calories === undefined) {
-    const kjLine = findLine(lines, /\d\s*kj\b/);
-    const kjs = kjLine ? [...kjLine.matchAll(/(\d+(?:[.,]\d+)?)\s*kj\b/g)].map((m) => toNum(m[1])) : [];
-    const kj = twoCol ? (kjs.length >= 2 ? kjs[column] : undefined) : kjs[0];
-    if (kj !== undefined) calories = kj / 4.184;
-  }
-  if (calories === undefined) calories = pick(findLine(lines, /calories|energy/, /from fat/), /calories|energy/);
 
   const protein = pick(findLine(lines, /protein/), /protein/);
   const carbs = pick(findLine(lines, /carbohydrate|carbs/), /(total\s+)?carbohydrates?|carbs/);
   const fat = pick(findLine(lines, /\bfat\b/, /saturated|trans|mono|poly|from fat/), /(total\s+)?fat/);
   const fiber = pick(findLine(lines, /fib(re|er)/), /(dietary\s+)?fib(re|er)/) ?? 0;
 
-  // Rows with two numbers but no recognisable pair of headings: can't tell which column is which.
-  if (!twoCol && [/protein/, /carbohydrate|carbs/, /\bfat\b/].every((re, i) => {
-    const l = findLine(lines, re, i === 2 ? /saturated|trans|mono|poly|from fat/ : undefined);
-    return l !== undefined && lineNumbers(l.slice((l.match(re)?.index ?? 0) + (l.match(re)?.[0].length ?? 0))).length >= 2;
-  })) return null;
+  // Without a recognisable pair of headings, any macro row holding more than one number means a
+  // second column we can't place; one lost OCR value elsewhere must not hide that.
+  if (!twoCol) {
+    const multi = [/protein/, /carbohydrate|carbs/, /\bfat\b/].some((re, i) => {
+      const l = findLine(lines, re, i === 2 ? /saturated|trans|mono|poly|from fat/ : undefined);
+      const m = l?.match(re);
+      return l !== undefined && lineNumbers(l.slice((m?.index ?? 0) + (m?.[0].length ?? 0))).length >= 2;
+    });
+    if (multi) return null;
+  }
 
+  if (energyAmbiguous) return null;
   if (calories === undefined || protein === undefined || carbs === undefined || fat === undefined) return null;
 
   let factor = 1;

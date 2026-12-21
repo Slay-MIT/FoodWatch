@@ -77,3 +77,41 @@ test('extra OCR whitespace and "per 30 g" style heading', () => {
   assert.equal(r.per100g.calories, 400);
   assert.equal(r.servingGrams, 30);
 });
+
+const MIXED = (energy: string) => lines('Serving size 30 g', 'Per 100 g   Per serving', energy, 'Protein 5 g 1.5 g', 'Carbohydrate 15 g 4.5 g', 'Total Fat 5 g 1.5 g');
+
+test('kJ and kcal for one column only, with two-column macros: rejected, not read as 523 kcal', () => {
+  assert.equal(parseNutritionLabel(MIXED('Energy 523 kJ / 125 kcal')), null);
+  assert.equal(parseNutritionLabel(MIXED('Energy 523 kJ / 125 kcal 157 kJ')), null);
+});
+
+test('complete dual-column kJ and kcal label', () => {
+  const r = parseNutritionLabel(MIXED('Energy 523 kJ / 125 kcal 157 kJ / 37.5 kcal'))!;
+  assert.equal(r.per100g.calories, 125);
+  assert.equal(r.per100g.protein, 5);
+  assert.equal(r.servingGrams, 30);
+});
+
+test('reversed dual-column kJ and kcal label', () => {
+  const r = parseNutritionLabel(lines('Serving size 30 g', 'Per serving   Per 100 g', 'Energy 157 kJ / 37.5 kcal 523 kJ / 125 kcal', 'Protein 1.5 g 5 g', 'Carbohydrate 4.5 g 15 g', 'Fat 1.5 g 5 g'))!;
+  assert.equal(r.per100g.calories, 125);
+  assert.equal(r.per100g.fat, 5);
+});
+
+test('dual-column kJ-only energy converts the right column', () => {
+  const r = parseNutritionLabel(MIXED('Energy 523 kJ 157 kJ'))!;
+  assert.equal(r.per100g.calories, Math.round(523 / 4.184));
+});
+
+test('single-column mixed energy units use kcal', () => {
+  const r = parseNutritionLabel(lines('Per 100 g', 'Energy 523 kJ / 125 kcal', 'Protein 5 g', 'Carbohydrate 15 g', 'Fat 5 g'))!;
+  assert.equal(r.per100g.calories, 125);
+  const s = parseNutritionLabel(lines('Serving size 30 g', 'Per serving', 'Energy 523 kJ / 125 kcal', 'Protein 5 g', 'Carbohydrate 15 g', 'Fat 5 g'))!;
+  assert.equal(s.per100g.calories, Math.round((125 * 100) / 30));
+});
+
+test('missing headings with inconsistent row counts are rejected', () => {
+  assert.equal(parseNutritionLabel(lines('Serving size 30 g', 'Energy 125 kcal', 'Protein 5 g 1.5 g', 'Carbohydrate 15 g', 'Fat 5 g')), null);
+  assert.equal(parseNutritionLabel(lines('Per 100 g', 'Energy 400 kcal', 'Protein 10 g 3 g', 'Carbohydrate 60 g', 'Fat 12 g')), null);
+  assert.equal(parseNutritionLabel(lines('Serving size 30 g', 'Energy 400 kcal 120 kcal', 'Protein 10 g', 'Carbohydrate 60 g', 'Fat 12 g')), null);
+});
