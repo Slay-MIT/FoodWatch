@@ -5,10 +5,11 @@ import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-nati
 import { shiftDay } from '../../lib/dates';
 import { describeError } from '../../lib/errors';
 import { kcal } from '../../lib/format';
-import { deleteEntry, logAgain, useDayEntries, useDaysEntries } from '../../lib/logStore';
+import { addEntries, deleteEntries, useDayEntries, useDaysEntries } from '../../lib/logStore';
 import type { LogEntry, Meal } from '../../types/log';
 import { font, radius, space, useTheme } from '../../ui';
 import { quickPicks, RECENT_DAYS, type QuickPick } from './quickPicks';
+import { createRelogger, prepareRelog, type RelogAttempt } from './relogAction';
 
 type Props = {
   /** The day the copies go on. */
@@ -39,42 +40,57 @@ export function QuickRelog({ date, meal, onLogged, undo }: Props) {
     [pastDates, past, date, meal, loggedToday],
   );
 
+  // One relogger per screen: its lock is synchronous, so two taps in the same frame
+  // can't both start a save (React state would update too late to stop the second).
+  const relogger = useRef(createRelogger({ addEntries, deleteEntries })).current;
   const [busy, setBusy] = useState<string | null>(null);
   const [lastLogged, setLastLogged] = useState<{ label: string; saved: LogEntry[] } | null>(null);
   const undoTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(undoTimer.current), []);
 
-  const relog = async (pick: QuickPick) => {
-    if (busy) return; // a double tap must not log the meal twice
-    setBusy(pick.key);
-    const saved: LogEntry[] = [];
+  const save = async (attempt: RelogAttempt, key: string) => {
+    setBusy(key);
     try {
-      for (const e of pick.entries) saved.push(await logAgain(e, date, meal));
+      const saved = await relogger.save(attempt);
+      if (!saved) return; // another save is still running: this tap is ignored
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
       if (undo) {
         clearTimeout(undoTimer.current);
-        setLastLogged({ label: pick.label, saved });
+        setLastLogged({ label: attempt.label, saved });
         undoTimer.current = setTimeout(() => setLastLogged(null), 8000);
       }
       onLogged?.(saved);
     } catch (e) {
-      // Don't leave half of a multi-meal pick behind.
-      await Promise.all(saved.map((s) => deleteEntry(s.date, s.id).catch(() => {})));
-      Alert.alert('Could not log it again', describeError(e));
+      // The whole group is one write, so nothing was half-saved. "Try again" reuses the same
+      // Submission: if the first try did land after all, the retry finds it instead of adding it twice.
+      Alert.alert('Could not log it again', describeError(e), [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Try again', onPress: () => void save(attempt, key) },
+      ]);
     } finally {
       setBusy(null);
     }
   };
 
+  const relog = (pick: QuickPick) => {
+    if (relogger.busy) return;
+    void save(prepareRelog(pick, date, meal), pick.key);
+  };
+
   const undoLast = async () => {
     if (!lastLogged) return;
     clearTimeout(undoTimer.current);
-    const { saved } = lastLogged;
+    const { saved, label } = lastLogged;
     setLastLogged(null);
     try {
-      for (const s of saved) await deleteEntry(s.date, s.id);
+      await relogger.undo(saved);
     } catch (e) {
-      Alert.alert('Could not undo', describeError(e));
+      // One write for the whole group: it either all stayed or all went. If it failed it
+      // stayed, and the entries are still listed on Today.
+      Alert.alert(
+        'Could not undo',
+        `${label} is still in your log. Long-press ${saved.length > 1 ? 'each of its meals' : 'it'} on Today to delete it.\n\n${describeError(e)}`,
+      );
     }
   };
 
@@ -97,13 +113,17 @@ export function QuickRelog({ date, meal, onLogged, undo }: Props) {
         </View>
       ) : null}
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space.sm }}>
-        {picks.map((p) => (
+        {picks.map((p) => {
+          // What a tap adds, so "Rest of yesterday's breakfast" says which foods are left.
+          const foods = p.foods.join(', ');
+          const detail = foods && foods !== p.label ? `${foods} · ${kcal(p.calories)} kcal` : `${kcal(p.calories)} kcal`;
+          return (
           <Pressable
             key={p.key}
             onPress={() => relog(p)}
             disabled={busy !== null}
             accessibilityRole="button"
-            accessibilityLabel={`Log ${p.label} again, ${kcal(p.calories)} calories`}
+            accessibilityLabel={`Log ${p.label} again: ${foods}, ${kcal(p.calories)} calories`}
             style={({ pressed }) => [
               styles.chip,
               { backgroundColor: t.card, borderColor: t.border },
@@ -116,10 +136,13 @@ export function QuickRelog({ date, meal, onLogged, undo }: Props) {
               <Text style={[font.footnote, { color: t.text, fontWeight: '600' }]} numberOfLines={1}>
                 {p.label}
               </Text>
-              <Text style={[font.caption, { color: t.muted, fontVariant: ['tabular-nums'] }]}>{kcal(p.calories)} kcal</Text>
+              <Text style={[font.caption, { color: t.muted, fontVariant: ['tabular-nums'] }]} numberOfLines={1}>
+                {detail}
+              </Text>
             </View>
           </Pressable>
-        ))}
+          );
+        })}
       </ScrollView>
     </View>
   );

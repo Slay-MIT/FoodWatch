@@ -6,7 +6,8 @@ import { dayKey, mealForTime } from './dates';
 import { newId } from './id';
 import { relocatePhotoUri } from './photoPath';
 import { serialQueue } from './serialQueue';
-import { backupSecureItem, getSecureItems, setSecureItem } from './security/secureStorage';
+import { backupSecureItem, getSecureItem, getSecureItems, setSecureItem } from './security/secureStorage';
+import { SubmissionConflictError } from './submission';
 import { parseDayChecked } from './security/validate';
 
 /**
@@ -135,17 +136,34 @@ async function commit(date: string, next: LogEntry[]) {
   emit();
 }
 
-function keepPhoto(uri: string | undefined): string | undefined {
-  if (!uri) return undefined;
+/**
+ * Copy a photo into Documents/photos. With a `name` (taken from the entry or group id), a
+ * retried save finds its earlier copy and reuses it instead of piling up new ones. Returns
+ * the path and whether this call created the file (only then may a failed save delete it).
+ * If copying fails, the original path is kept (the existing fallback) and nothing is left over.
+ */
+function keepPhoto(uri: string | undefined, name: string = newId()): { uri: string | undefined; created: boolean; failed?: boolean } {
+  if (!uri) return { uri: undefined, created: false };
   try {
     const dir = new Directory(Paths.document, 'photos');
     if (!dir.exists) dir.create({ intermediates: true });
-    const dest = new File(dir, `${newId()}.jpg`);
+    const dest = new File(dir, `${name}.jpg`);
+    if (dest.uri === uri) return { uri, created: false };
+    if (dest.exists) return { uri: dest.uri, created: false };
     new File(uri).copySync(dest);
-    return dest.uri;
+    return { uri: dest.uri, created: true };
   } catch (e) {
     console.warn('Could not keep photo', e);
-    return uri;
+    return { uri, created: false, failed: true };
+  }
+}
+
+/** Ids stored for a day right now, read straight from storage; null if it can't be read. */
+async function storedIds(date: string): Promise<Set<string> | null> {
+  try {
+    return new Set(parseStored(date, await getSecureItem(PREFIX + date)).entries.map((e) => e.id));
+  } catch {
+    return null;
   }
 }
 
@@ -159,15 +177,74 @@ function deletePhoto(uri: string | undefined) {
 export function addEntry(entry: Omit<LogEntry, 'id'>): Promise<LogEntry> {
   return serial(entry.date, async () => {
     const list = await loadDay(entry.date);
-    const photoUri = keepPhoto(entry.photoUri);
-    const saved: LogEntry = { ...entry, id: newId(), photoUri };
+    const kept = keepPhoto(entry.photoUri);
+    const saved: LogEntry = { ...entry, id: newId(), photoUri: kept.uri };
     try {
       await commit(entry.date, [...list, saved].sort((a, b) => a.time.localeCompare(b.time)));
     } catch (e) {
-      if (photoUri !== entry.photoUri) deletePhoto(photoUri); // the copy made for this save
+      if (kept.created) deletePhoto(kept.uri); // the copy made for this save
       throw e;
     }
     return saved;
+  });
+}
+
+/** The fields that say what a save meant; tells a repeat of a save from a different meal with the same id. */
+function payloadKey(e: Omit<LogEntry, 'photoUri'>): string {
+  return JSON.stringify([e.date, e.time, e.meal, e.title, e.items.map((i) => [i.id, i.name, i.grams, i.per100g.calories])]);
+}
+
+/**
+ * Save several entries to one day in a single serial write: all of them or none.
+ * Ids, date and time come from the caller (a Submission) and stay the same on every retry,
+ * so repeating the call after a failure can't add the meal twice: entries already stored
+ * with the same contents are returned as they are. Each entry gets its own photo copy,
+ * photos/<groupId>-<n>.jpg (photos/<id>.jpg for one entry), reused on a retry, so deleting
+ * one meal never removes another's photo.
+ */
+export function addEntries(date: string, entries: LogEntry[], groupId: string): Promise<LogEntry[]> {
+  return serial(date, async () => {
+    const list = await loadDay(date);
+    const toAdd: LogEntry[] = [];
+    const created: string[] = [];
+    const result = entries.map((entry, n) => {
+      if (entry.date !== date) throw new Error('All entries in one save must be for the same day.');
+      const existing = list.find((e) => e.id === entry.id);
+      if (existing) {
+        if (payloadKey(existing) !== payloadKey(entry)) throw new SubmissionConflictError(entry.id);
+        return existing;
+      }
+      const kept = keepPhoto(entry.photoUri, entries.length > 1 ? `${groupId}-${n}` : entry.id);
+      if (kept.created && kept.uri) created.push(kept.uri);
+      // Copy failed and the original belongs to another logged meal: save without a photo
+      // rather than share that file (deleting either meal would delete it for both).
+      const shared = kept.failed === true && !!kept.uri?.startsWith(Paths.document.uri);
+      const saved: LogEntry = { ...entry, photoUri: shared ? undefined : kept.uri };
+      toAdd.push(saved);
+      return saved;
+    });
+    if (!toAdd.length) return result;
+    try {
+      await commit(date, [...list, ...toAdd].sort((a, b) => a.time.localeCompare(b.time)));
+    } catch (e) {
+      // Delete this save's photo copies only when storage shows none of the entries landed.
+      // If that can't be told (the write may have gone through), keep them: a retry reuses them.
+      const stored = await storedIds(date);
+      if (stored && !toAdd.some((s) => stored.has(s.id))) created.forEach(deletePhoto);
+      throw e;
+    }
+    return result;
+  });
+}
+
+/** Remove several entries from one day in a single serial write (all or none), and their own photos. */
+export function deleteEntries(date: string, ids: string[]): Promise<void> {
+  return serial(date, async () => {
+    const list = await loadDay(date);
+    const victims = list.filter((e) => ids.includes(e.id));
+    if (!victims.length) return;
+    await commit(date, list.filter((e) => !ids.includes(e.id)));
+    victims.forEach((v) => deletePhoto(v.photoUri));
   });
 }
 
@@ -190,12 +267,11 @@ export function deleteEntry(date: string, id: string): Promise<void> {
 /**
  * Log a meal again, e.g. the same breakfast as yesterday: a copy with the time set to
  * now, on `date` (today by default). The photo is copied too, so deleting one meal
- * never removes the other's photo. `meal` files it under another slot, e.g. last
- * night's leftovers as today's lunch.
+ * never removes the other's photo.
  */
-export async function logAgain(entry: LogEntry, date: string = dayKey(), meal: Meal = entry.meal): Promise<LogEntry> {
+export async function logAgain(entry: LogEntry, date: string = dayKey()): Promise<LogEntry> {
   const { id: _id, ...rest } = entry;
-  return addEntry({ ...rest, date, meal, time: new Date().toISOString(), items: entry.items.map((i) => ({ ...i, id: newId() })) });
+  return addEntry({ ...rest, date, time: new Date().toISOString(), items: entry.items.map((i) => ({ ...i, id: newId() })) });
 }
 
 export function getEntry(date: string, id: string): LogEntry | undefined {
