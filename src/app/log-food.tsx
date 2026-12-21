@@ -72,8 +72,9 @@ export default function LogFoodScreen() {
       from: 'barcode',
       lastUsed: new Date().toISOString(),
     };
-    await saveMyFood(saved).catch(() => {});
-    add(itemFromFood(saved, { kind: 'manual', from: 'barcode' }), saved);
+    // Use the stored record: if the id was taken by another food it was given a new one.
+    const stored = await saveMyFood(saved).catch(() => saved);
+    add(itemFromFood(stored, { kind: 'manual', from: 'barcode' }), stored);
   };
 
   async function save() {
