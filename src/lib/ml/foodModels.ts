@@ -174,6 +174,12 @@ export type OnDeviceAnalysis = {
   items: OnDeviceItem[];
   notes: string;
   dishes: DishGuess[];
+  /**
+   * True when the VLM really listed the foods; false when `items` is only the
+   * classifier's one-dish estimate (or empty). Callers must use this flag, never
+   * the grams, to tell the two apart: a real detection can also weigh 300 g.
+   */
+  detected: boolean;
 };
 
 /**
@@ -188,6 +194,7 @@ export function mergeAnalysis(dishes: DishGuess[], vlm: VlmItems | null): OnDevi
   const sureDish = top && top.prob >= 0.5;
   const vlmItems = vlm?.items ?? [];
   const confidence: OnDeviceItem['confidence'] = vlmItems.length > 4 ? 'low' : 'medium';
+  const detected = vlmItems.length > 0;
   let items: OnDeviceItem[] = vlmItems.map((it) => ({
     name: prettyDishName(it.name),
     portion: `${it.grams} g`,
@@ -206,6 +213,6 @@ export function mergeAnalysis(dishes: DishGuess[], vlm: VlmItems | null): OnDevi
     : sureDish
       ? 'Recognized on this phone. Check the grams; tap a dish suggestion to rename.'
       : 'Recognized on this phone, not sure of the dish. Check the foods and grams.';
-  return { is_food: isFood, title, items, notes, dishes };
+  return { is_food: isFood, title, items, notes, dishes, detected };
 }
 
