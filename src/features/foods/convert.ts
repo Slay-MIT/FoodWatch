@@ -145,25 +145,32 @@ const sameNutrition = (a: MyFood, b: MyFood) =>
   a.servingGrams === b.servingGrams &&
   (Object.keys({ ...a.per100g, ...b.per100g }) as (keyof Nutrients)[]).every((k) => (a.per100g[k] ?? 0) === (b.per100g[k] ?? 0));
 
+/** The id and the barcode of a food being saved belong to two different saved foods; neither is changed. */
+export class FoodIdentityConflictError extends Error {
+  constructor() {
+    super("This food's ID and barcode belong to two different saved foods, so it was not saved. Edit the saved food you meant instead.");
+  }
+}
+
 /**
  * Save a food and report the record that was stored (its id can differ from the input).
  * Identity rules, in order. A name alone never identifies a packaged product:
  *  1. Same exact barcode: the same product, updated in place (name, nutrition) and keeping its id.
  *  2. Same id (an explicit edit): updated in place, but only when barcodes agree. Foods with different
  *     non-empty barcodes, or a barcoded food landing on a manual food's id, are different products.
- *  3. Id and barcode pointing at two different records: the barcode owner wins, the other is untouched.
+ *  3. Id and barcode pointing at two different records: throws FoodIdentityConflictError, nothing changes.
  *  4. No barcode: reuse a barcode-less record only if name AND nutrition are identical (a plain duplicate).
  *  Anything else is added as a new record; if its id is taken it gets a derived unique id. Nothing is deleted.
  */
 export function planMyFoodSave(list: MyFood[], input: MyFood): { list: MyFood[]; saved: MyFood } {
   const barcode = cleanBarcode(input.barcode);
   const food: MyFood = { ...input, barcode };
-  const replace = (target: MyFood, next: MyFood) => ({ list: list.map((f) => (f === target ? next : f)), saved: next });
   // Moving the updated record to the front keeps the old "most recent first" order.
   const front = (target: MyFood, next: MyFood) => ({ list: [next, ...list.filter((f) => f !== target)], saved: next });
 
   if (barcode) {
     const byBarcode = list.find((f) => cleanBarcode(f.barcode) === barcode);
+    if (byBarcode && food.id !== byBarcode.id && list.some((f) => f.id === food.id)) throw new FoodIdentityConflictError();
     if (byBarcode) return front(byBarcode, { ...food, id: byBarcode.id, barcode });
     const byId = list.find((f) => f.id === food.id);
     if (!byId) return { list: [food, ...list], saved: food };

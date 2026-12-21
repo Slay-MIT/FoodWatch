@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { customFoodToItem, itemFromFood, kcalFromMacros, looksImplausible, planMyFoodSave, searchMyFoods, upsertMyFood, type MyFood } from '../convert';
+import { FoodIdentityConflictError, customFoodToItem, itemFromFood, kcalFromMacros, looksImplausible, planMyFoodSave, searchMyFoods, upsertMyFood, type MyFood } from '../convert';
 import { ZERO_NUTRIENTS } from '../../../types/nutrition';
 
 const kcalOf = (item: { grams: number; per100g: { calories: number } }) => (item.per100g.calories * item.grams) / 100;
@@ -139,12 +139,15 @@ test('empty barcodes count as no barcode; foods with differing nutrition stay ap
   assert.ok(list.some((f) => f.id === 'm1') && !list.some((f) => f.id === 'm3'));
 });
 
-test('id and barcode pointing at different records delete neither', () => {
-  const clash = { ...A, barcode: B.barcode, name: 'Clash', per100g: { ...ZERO_NUTRIENTS, calories: 1 } };
-  const list = upsertMyFood([A, B], clash);
-  assert.equal(list.length, 2);
+test('id and barcode pointing at different records throw and change neither', () => {
+  const list = [A, B];
+  const snapshot = JSON.stringify(list);
+  const clash: MyFood = { ...A, barcode: B.barcode, per100g: { ...ZERO_NUTRIENTS, calories: 65 } };
+  assert.throws(() => upsertMyFood(list, clash), FoodIdentityConflictError);
+  assert.equal(JSON.stringify(list), snapshot);
   assert.deepEqual(list.find((f) => f.id === 'product-a'), A);
-  assert.equal(list.find((f) => f.id === 'product-b')!.name, 'Clash');
+  assert.deepEqual(list.find((f) => f.id === 'product-b'), B);
+  assert.equal(B.per100g.calories, 42);
 });
 
 test('same id with a different barcode becomes a new record, keeping both', () => {

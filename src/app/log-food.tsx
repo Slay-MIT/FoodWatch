@@ -9,7 +9,7 @@ import { describeError } from '../lib/errors';
 import { dayKey, mealForTime } from '../lib/dates';
 import { addEntry, itemNutrients } from '../lib/logStore';
 import { cleanText } from '../lib/security/validate';
-import { CustomFoodForm, FoodSearch, findMyFoodByBarcode, itemFromFood, saveMyFood, touchMyFoods, type CustomFoodStart, type MyFood } from '../features/foods';
+import { CustomFoodForm, FoodSearch, findMyFoodByBarcode, FoodIdentityConflictError, itemFromFood, saveMyFood, touchMyFoods, type CustomFoodStart, type MyFood } from '../features/foods';
 import { BarcodeScanner } from '../features/pantry/components/BarcodeScanner';
 import { lookupBarcode, type BarcodeFood } from '../features/pantry/openFoodFacts';
 import type { FoodItem, Meal } from '../types/log';
@@ -73,7 +73,10 @@ export default function LogFoodScreen() {
       lastUsed: new Date().toISOString(),
     };
     // Use the stored record: if the id was taken by another food it was given a new one.
-    const stored = await saveMyFood(saved).catch(() => saved);
+    const stored = await saveMyFood(saved).catch((e) => {
+      if (e instanceof FoodIdentityConflictError) Alert.alert('Not saved to My foods', describeError(e));
+      return saved;
+    });
     add(itemFromFood(stored, { kind: 'manual', from: 'barcode' }), stored);
   };
 
