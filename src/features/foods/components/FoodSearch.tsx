@@ -1,8 +1,7 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
-import { getSettings, loadSettings } from '../../../lib/settings';
-import { searchUsdaList, type UsdaMatch } from '../../../lib/usda';
+import { useMemo, useState } from 'react';
+import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { searchUsdaList } from '../../../lib/usda';
 import type { FoodItem } from '../../../types/log';
 import type { Nutrients, NutritionFacts } from '../../../types/nutrition';
 import { radius, space, useTheme } from '../../../ui';
@@ -16,13 +15,15 @@ type Row = {
   name: string;
   per100g: NutritionFacts | Nutrients;
   servingGrams?: number;
+  servingLabel?: string;
   source: FoodItem['source'];
   myFood?: MyFood;
 };
 
 /**
  * Search box over every food source the app has, without a photo:
- * the user's saved foods, the pantry, the built-in list, and USDA FoodData Central.
+ * the user's saved foods, the pantry, the built-in list, and the USDA FoodData
+ * Central table built into the app (all on the phone, so results show as you type).
  * Tapping a result adds it with a default amount the user can then adjust.
  */
 export function FoodSearch({
@@ -37,34 +38,7 @@ export function FoodSearch({
   const [query, setQuery] = useState('');
   const myFoods = useMyFoods();
   const { items: pantry } = usePantry();
-  const [usda, setUsda] = useState<UsdaMatch[]>([]);
-  const [usdaBusy, setUsdaBusy] = useState(false);
-  const [usdaFailed, setUsdaFailed] = useState(false);
   const q = query.trim();
-
-  // USDA needs the network; search it only after a pause in typing.
-  useEffect(() => {
-    if (q.length < 3) {
-      setUsda([]);
-      setUsdaBusy(false);
-      setUsdaFailed(false);
-      return;
-    }
-    let alive = true;
-    setUsdaBusy(true);
-    const timer = setTimeout(async () => {
-      await loadSettings().catch(() => {});
-      const found = await searchUsdaList(q, getSettings().usdaKey, 6).catch(() => []);
-      if (!alive) return;
-      setUsda(found);
-      setUsdaFailed(found.length === 0);
-      setUsdaBusy(false);
-    }, 500);
-    return () => {
-      alive = false;
-      clearTimeout(timer);
-    };
-  }, [q]);
 
   const sections = useMemo(() => {
     const mine: Row[] = searchMyFoods(myFoods, q, q ? 6 : 8).map((f) => ({
@@ -94,26 +68,29 @@ export function FoodSearch({
       servingGrams: c.gramsPerPiece,
       source: { kind: 'manual', from: 'catalog' },
     }));
-    const fromUsda: Row[] = usda.map((u) => ({
+    // USDA's table is searched from two letters on; one letter matches thousands of foods.
+    const fromUsda: Row[] = (q.length >= 2 ? searchUsdaList(query, 6) : []).map((u) => ({
       key: `usda-${u.fdcId}`,
       name: u.description,
       per100g: u.per100g,
+      servingGrams: u.portion?.grams,
+      servingLabel: u.portion?.label,
       source: { kind: 'usda', fdcId: u.fdcId, description: u.description },
     }));
     return [
       { title: 'My foods', rows: mine },
       { title: 'In your pantry', rows: inPantry },
       { title: 'Common foods', rows: builtIn },
-      { title: 'USDA food database', rows: fromUsda },
+      { title: 'USDA foods', rows: fromUsda },
     ];
-  }, [myFoods, pantry, usda, q]);
+  }, [myFoods, pantry, q, query]);
 
   const pick = (r: Row) => {
     onPick(itemFromFood(r, r.source), r.myFood);
     setQuery('');
   };
 
-  const nothing = q.length > 0 && sections.every((s) => s.rows.length === 0) && !usdaBusy;
+  const nothing = q.length > 0 && sections.every((s) => s.rows.length === 0);
 
   return (
     <View style={{ gap: space.sm }}>
@@ -160,7 +137,7 @@ export function FoodSearch({
                     </Text>
                     <Text style={{ color: t.muted, fontSize: 13 }}>
                       {Math.round(r.per100g.calories)} kcal · {Math.round(r.per100g.protein * 10) / 10} g protein per 100 g
-                      {r.servingGrams ? ` · serving ${Math.round(r.servingGrams)} g` : ''}
+                      {r.servingGrams ? ` · ${r.servingLabel ?? 'serving'} (${Math.round(r.servingGrams)} g)` : ''}
                     </Text>
                   </View>
                   <Ionicons name="add-circle" size={24} color={t.accent} />
@@ -171,10 +148,9 @@ export function FoodSearch({
         ) : null,
       )}
 
-      {usdaBusy ? <ActivityIndicator color={t.muted} style={{ marginTop: space.sm }} /> : null}
       {nothing ? (
         <Text style={{ color: t.muted, fontSize: 14, textAlign: 'center', marginTop: space.sm }}>
-          {usdaFailed ? 'No matches (or the USDA search is offline). ' : 'No matches. '}Use Custom food to enter it yourself.
+          No matches. Use Custom food to enter it yourself.
         </Text>
       ) : null}
     </View>

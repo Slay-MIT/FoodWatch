@@ -101,13 +101,23 @@ function words(s: string): string[] {
  * words all appear in the query ("scrambled eggs" -> Egg), then the other way round.
  * Whole words only: "eggplant" must not become Egg, nor "pineapple" Apple.
  */
+const catalogNames = (c: CatalogFood) => [c.name.toLowerCase(), ...(c.aliases ?? []).map((a) => a.toLowerCase())];
+
+/** The catalog food whose name or alias is exactly this name (case and plurals aside). */
+export function findCatalogFoodExact(query: string): CatalogFood | undefined {
+  const q = query.trim().toLowerCase();
+  const qWords = words(q).join(' ');
+  if (!qWords) return undefined;
+  return FOOD_CATALOG.find((c) => catalogNames(c).some((n) => n === q || words(n).join(' ') === qWords));
+}
+
 export function findCatalogFood(query: string): CatalogFood | undefined {
   const q = query.trim().toLowerCase();
   if (!q) return undefined;
   const qWords = words(q);
   if (!qWords.length) return undefined;
-  const names = (c: CatalogFood) => [c.name.toLowerCase(), ...(c.aliases ?? []).map((a) => a.toLowerCase())];
-  const exact = FOOD_CATALOG.find((c) => names(c).some((n) => n === q || words(n).join(' ') === qWords.join(' ')));
+  const names = catalogNames;
+  const exact = findCatalogFoodExact(q);
   if (exact) return exact;
   // The longest name contained in the query wins: "peanut butter" over "butter".
   let best: CatalogFood | undefined;

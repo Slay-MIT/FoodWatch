@@ -3,18 +3,20 @@ import { test } from 'node:test';
 import { assertAllowedUrl, BlockedRequestError, secureFetch } from '../net';
 
 test('allows HTTPS to the listed hosts', () => {
-  assert.doesNotThrow(() => assertAllowedUrl('https://api.nal.usda.gov/fdc/v1/foods/search?query=rice'));
   assert.doesNotThrow(() => assertAllowedUrl('https://world.openfoodfacts.org/api/v2/product/123.json'));
-  assert.doesNotThrow(() => assertAllowedUrl('https://API.NAL.USDA.GOV/x'));
+  assert.doesNotThrow(() => assertAllowedUrl('https://WORLD.OPENFOODFACTS.ORG/x'));
+  assert.doesNotThrow(() => assertAllowedUrl('https://huggingface.co/x'));
 });
 
 test('blocks plain HTTP, other hosts, look-alikes and credentials', () => {
   for (const url of [
-    'http://api.nal.usda.gov/x',
+    'http://world.openfoodfacts.org/x',
     'https://example.com/x',
-    'https://api.nal.usda.gov.evil.com/x',
-    'https://evil.com/?https://api.nal.usda.gov',
-    'https://user:pw@api.nal.usda.gov/x',
+    // USDA nutrition is built into the app now; its API is no longer contacted.
+    'https://api.nal.usda.gov/fdc/v1/foods/search?query=rice',
+    'https://world.openfoodfacts.org.evil.com/x',
+    'https://evil.com/?https://world.openfoodfacts.org',
+    'https://user:pw@world.openfoodfacts.org/x',
     'not a url',
     'file:///etc/passwd',
   ]) {
@@ -42,7 +44,7 @@ test('secureFetch gives up after its timeout', async () => {
   globalThis.fetch = ((_: RequestInfo | URL, init?: RequestInit) =>
     new Promise((_, reject) => init?.signal?.addEventListener('abort', () => reject(new Error('aborted'))))) as typeof fetch;
   try {
-    await assert.rejects(secureFetch('https://api.nal.usda.gov/x', { timeoutMs: 20 }), /aborted/);
+    await assert.rejects(secureFetch('https://world.openfoodfacts.org/x', { timeoutMs: 20 }), /aborted/);
   } finally {
     globalThis.fetch = real;
   }

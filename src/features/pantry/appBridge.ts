@@ -45,10 +45,9 @@ export function mealTypeNow(date = new Date()): MealType {
   return mealForTime(date);
 }
 
-/** USDA foods for the add-item search, with nutrition per 100 g. */
-export async function searchFoodDatabase(query: string): Promise<{ id: string; name: string; per100g: NutritionFacts }[]> {
-  await loadSettings();
-  const matches = await searchUsdaList(query, getSettings().usdaKey);
+/** USDA foods for the add-item search, with nutrition per 100 g (the table built into the app; instant, offline). */
+export function searchFoodDatabase(query: string): { id: string; name: string; per100g: NutritionFacts }[] {
+  const matches = searchUsdaList(query);
   return matches.map((m) => ({
     id: `usda-${m.fdcId}`,
     name: m.description,

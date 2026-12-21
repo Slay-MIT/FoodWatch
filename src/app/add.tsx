@@ -14,8 +14,6 @@ import { dayKey, mealForTime } from '../lib/dates';
 import { addEntry, itemNutrients } from '../lib/logStore';
 import { stopVlm } from '../lib/ml/runner';
 import { analyzePlate, dishItem, recognizeMeal } from '../lib/recognize';
-import { usdaProblem } from '../lib/usda';
-import { getSettings, loadSettings } from '../lib/settings';
 import type { FoodItem, Meal } from '../types/log';
 import { sumNutrients } from '../types/nutrition';
 import type { DishGuess } from '../lib/ml/foodModels';
@@ -30,10 +28,7 @@ type Phase =
 
 /** Why a food came back without nutrition, in words for the person. */
 function missingReason(): string {
-  const p = usdaProblem();
-  if (p === 'rate-limit') return "USDA's free shared lookup limit is used up for now (add your own free key in Settings to raise it).";
-  if (p === 'offline') return "The USDA nutrition database couldn't be reached.";
-  return "Neither USDA nor FoodWatch's food list knows this food.";
+  return "Neither USDA's food table nor FoodWatch's food list knows this food.";
 }
 
 const STAGE_TEXT: Record<string, string> = {
@@ -94,10 +89,8 @@ export default function AddMealScreen() {
   async function analyze(uri: string) {
     setPhase({ kind: 'working', stage: 'analyzing' });
     try {
-      await loadSettings();
       const r = await recognizeMeal({
         photoUri: uri,
-        usdaKey: getSettings().usdaKey,
         onStage: (stage) => setPhase({ kind: 'working', stage }),
       });
       if (!r.isFood) {
@@ -147,8 +140,7 @@ export default function AddMealScreen() {
     if (!servingFor(d.label ?? d.name)) return; // no standard serving: just rename
     setSwitching(true);
     try {
-      await loadSettings();
-      const item = await dishItem(d, 'medium', getSettings().usdaKey);
+      const item = dishItem(d, 'medium');
       setItems([item]);
       setDish(d);
       setMode('dish');
@@ -172,10 +164,8 @@ export default function AddMealScreen() {
     if (!photoUri) return;
     setPhase({ kind: 'working', stage: 'analyzing' });
     try {
-      await loadSettings();
       const r = await analyzePlate({
         photoUri,
-        usdaKey: getSettings().usdaKey,
         dishes,
         onStage: (stage) => setPhase({ kind: 'working', stage }),
       });

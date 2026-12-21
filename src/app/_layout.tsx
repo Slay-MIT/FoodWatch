@@ -7,8 +7,8 @@ import { LockGate } from '../components/LockGate';
 import { dayKey } from '../lib/dates';
 import { preloadDay } from '../lib/logStore';
 import { releaseVlm } from '../lib/ml/runner';
-import { getSecureItem, setSecureItem } from '../lib/security/secureStorage';
-import { setUsdaCacheStore } from '../lib/usda';
+import { removeSecureItem } from '../lib/security/secureStorage';
+import { warmFoodTable } from '../lib/nutrition/foodTable';
 import { initAppLock } from '../lib/security/appLock';
 import { loadSettings, useSettings } from '../lib/settings';
 import { palettes } from '../ui/theme';
@@ -18,9 +18,8 @@ import { palettes } from '../ui/theme';
 SplashScreen.preventAutoHideAsync().catch(() => {});
 SplashScreen.setOptions({ duration: 250, fade: true });
 
-// Remember USDA answers between launches, encrypted like the rest of the app's data.
-const USDA_CACHE_KEY = 'foodwatch.usdaCache.v1';
-setUsdaCacheStore({ load: () => getSecureItem(USDA_CACHE_KEY), save: (json) => setSecureItem(USDA_CACHE_KEY, json) });
+/** Saved answers of the old online USDA lookup; the food table is built in now, so they are deleted. */
+const OLD_USDA_CACHE_KEY = 'foodwatch.usdaCache.v1';
 
 function navTheme(dark: boolean) {
   const base = dark ? DarkTheme : DefaultTheme;
@@ -42,6 +41,13 @@ export default function RootLayout() {
     // up, so the first frame is the finished Today screen (no blank flash, no skeleton).
     // Hide the splash even if storage fails, so the app never hangs on it.
     Promise.allSettled([loadSettings(), initAppLock(), preloadDay(dayKey())]).finally(() => SplashScreen.hide());
+    // Index the built-in USDA food table once the first screen is up, so the first
+    // food search or photo doesn't pause for it.
+    const timer = setTimeout(() => {
+      warmFoodTable();
+      void removeSecureItem(OLD_USDA_CACHE_KEY).catch(() => {});
+    }, 1500);
+    return () => clearTimeout(timer);
   }, []);
 
   // Free the food model in the background; it is reloaded on the next photo.

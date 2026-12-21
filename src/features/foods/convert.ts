@@ -89,15 +89,16 @@ export function customFoodToItem(input: CustomFoodInput): { item: FoodItem; per1
 
 /** A log item for a food picked from a list (saved, built-in, barcode, pantry, USDA). */
 export function itemFromFood(
-  food: { name: string; per100g: NutritionFacts | Nutrients; servingGrams?: number },
+  food: { name: string; per100g: NutritionFacts | Nutrients; servingGrams?: number; servingLabel?: string },
   source: FoodItem['source'],
 ): FoodItem {
   const grams = food.servingGrams && food.servingGrams > 0 ? food.servingGrams : 100;
+  const label = food.servingGrams && food.servingLabel ? food.servingLabel : '1 serving';
   return {
     id: newId(),
     name: food.name,
     grams,
-    portion: food.servingGrams ? `1 serving (${r1(grams)} g)` : '',
+    portion: food.servingGrams ? `${label} (${r1(grams)} g)` : '',
     per100g: { ...ZERO_NUTRIENTS, ...food.per100g },
     source,
     confidence: source.kind === 'usda' || source.kind === 'manual' ? 'high' : 'medium',

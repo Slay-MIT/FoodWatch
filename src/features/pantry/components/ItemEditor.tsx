@@ -127,30 +127,16 @@ export function ItemEditor({ visible, item, onClose }: { visible: boolean; item?
   }, [visible, item]);
 
   const matches = useMemo(() => (picked || item ? [] : searchCatalog(name, 6)), [name, picked, item]);
-  const [usda, setUsda] = useState<CatalogFood[]>([]);
-  const [usdaBusy, setUsdaBusy] = useState(false);
-
-  // Search USDA FoodData Central as the user types, for foods beyond the built-in list.
-  useEffect(() => {
+  // USDA foods beyond the built-in list, from the table built into the app (instant, offline).
+  const usda = useMemo<CatalogFood[]>(() => {
     const q = name.trim();
-    if (picked || item || q.length < 3) {
-      setUsda([]);
-      setUsdaBusy(false);
-      return;
-    }
-    let alive = true;
-    setUsdaBusy(true);
-    const timer = setTimeout(async () => {
-      const found = await searchFoodDatabase(q).catch(() => []);
-      if (!alive) return;
-      setUsda(found.map((f) => ({ ...f, defaultUnit: 'g' as Unit, tags: guessTags(f.name) })));
-      setUsdaBusy(false);
-    }, 500);
-    return () => {
-      alive = false;
-      clearTimeout(timer);
-    };
-  }, [name, picked, item]);
+    if (picked || item || q.length < 3) return [];
+    // Skip foods the built-in list already shows under the same name.
+    const shown = new Set(matches.map((m) => m.name.toLowerCase()));
+    return searchFoodDatabase(q)
+      .filter((f) => !shown.has(f.name.toLowerCase()))
+      .map((f) => ({ ...f, defaultUnit: 'g' as Unit, tags: guessTags(f.name) }));
+  }, [name, picked, item, matches]);
 
   const isCustom = !item && !picked && (name.trim().length > 1 || labelNote !== null);
   const needsRole = isCustom || (picked !== null && picked.tags.length === 0);
@@ -159,7 +145,6 @@ export function ItemEditor({ visible, item, onClose }: { visible: boolean; item?
     setPicked(food);
     setName(food.name);
     setUnit(food.defaultUnit);
-    setUsda([]);
   };
 
   const [scanning, setScanning] = useState(false);
@@ -287,7 +272,7 @@ export function ItemEditor({ visible, item, onClose }: { visible: boolean; item?
               </Pressable>
             ))}
             {usda.length > 0 && (
-              <Text style={[s.label, { marginTop: 12 }]}>From the USDA food database</Text>
+              <Text style={[s.label, { marginTop: 12 }]}>USDA foods</Text>
             )}
             {usda.map((m) => (
               <Pressable accessibilityRole="button" key={m.id} onPress={() => pick(m)} style={{ paddingVertical: 10, borderBottomWidth: 1, borderColor: colors.border }}>
@@ -297,7 +282,6 @@ export function ItemEditor({ visible, item, onClose }: { visible: boolean; item?
                 </Text>
               </Pressable>
             ))}
-            {usdaBusy && <ActivityIndicator style={{ marginTop: 10 }} color={colors.muted} />}
             {picked && (
               <Text style={[s.muted, { marginTop: 6 }]}>
                 Per 100 g: {picked.per100g.calories} kcal, {picked.per100g.protein} g protein, {picked.per100g.carbs} g carbs,{' '}

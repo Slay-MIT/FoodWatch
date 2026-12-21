@@ -4,20 +4,21 @@ import { useSyncExternalStore } from 'react';
 import type { Profile } from '../features/onboarding/goals';
 import { DEFAULT_GOALS, type Goals } from '../types/log';
 import { getSecureItem, setSecureItem } from './security/secureStorage';
-import { isPlausibleApiKey, parseGoals, ProfileSchema } from './security/validate';
+import { parseGoals, ProfileSchema } from './security/validate';
 
 const KEYCHAIN = { keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY };
 
-/** Keychain entry of the removed Claude option; deleted on load so no old key is left behind. */
-const LEGACY_ANTHROPIC_KEY = 'anthropic_api_key';
-const USDA_KEY = 'usda_api_key';
+/**
+ * Keychain entries of removed options, deleted on load so no old key is left behind:
+ * the Claude API key, and the USDA key (the USDA food table is built into the app now).
+ */
+const LEGACY_KEYS = ['anthropic_api_key', 'usda_api_key'];
 const GOALS_KEY = 'foodwatch.goals.v1';
 const ONBOARDED_KEY = 'foodwatch.onboarded.v1';
 const PROFILE_KEY = 'foodwatch.profile.v1';
 
 type SettingsState = {
   loaded: boolean;
-  usdaKey: string;
   goals: Goals;
   /** True once first-launch setup is finished (or skipped). */
   onboarded: boolean;
@@ -25,7 +26,7 @@ type SettingsState = {
   profile: Profile | null;
 };
 
-let state: SettingsState = { loaded: false, usdaKey: '', goals: DEFAULT_GOALS, onboarded: false, profile: null };
+let state: SettingsState = { loaded: false, goals: DEFAULT_GOALS, onboarded: false, profile: null };
 const listeners = new Set<() => void>();
 
 function set(next: Partial<SettingsState>) {
@@ -37,8 +38,7 @@ let loading: Promise<void> | null = null;
 export function loadSettings(): Promise<void> {
   if (!loading) {
     loading = (async () => {
-      const [usdaKey, goalsJson, onboardedFlag, profileJson] = await Promise.all([
-        SecureStore.getItemAsync(USDA_KEY, KEYCHAIN).catch(() => null),
+      const [goalsJson, onboardedFlag, profileJson] = await Promise.all([
         getSecureItem(GOALS_KEY).catch(() => null),
         AsyncStorage.getItem(ONBOARDED_KEY).catch(() => null),
         getSecureItem(PROFILE_KEY).catch(() => null),
@@ -52,17 +52,11 @@ export function loadSettings(): Promise<void> {
       }
       // Anyone who saved goals before onboarding existed counts as onboarded.
       const onboarded = onboardedFlag === '1' || !!goalsJson;
-      set({ loaded: true, usdaKey: usdaKey ?? '', goals, onboarded, profile });
-      SecureStore.deleteItemAsync(LEGACY_ANTHROPIC_KEY, KEYCHAIN).catch(() => {});
+      set({ loaded: true, goals, onboarded, profile });
+      for (const k of LEGACY_KEYS) SecureStore.deleteItemAsync(k, KEYCHAIN).catch(() => {});
     })();
   }
   return loading;
-}
-
-export class InvalidKeyError extends Error {
-  constructor() {
-    super('That key has unexpected characters. Paste just the key, with no spaces or quotes.');
-  }
 }
 
 /** Body stats are checked for sane ranges; anything off is treated as missing. */
@@ -73,14 +67,6 @@ function parseProfile(p: unknown): Profile | null {
 
 export function getSettings(): SettingsState {
   return state;
-}
-
-export async function saveUsdaKey(key: string) {
-  const v = key.trim();
-  if (!isPlausibleApiKey(v)) throw new InvalidKeyError();
-  if (v) await SecureStore.setItemAsync(USDA_KEY, v, KEYCHAIN);
-  else await SecureStore.deleteItemAsync(USDA_KEY, KEYCHAIN);
-  set({ usdaKey: v });
 }
 
 export async function saveGoals(goals: Goals) {
