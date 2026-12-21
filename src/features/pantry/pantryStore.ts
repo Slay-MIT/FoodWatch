@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react';
 import { serialQueue } from '../../lib/serialQueue';
 import { backupSecureItem, getSecureItem, setSecureItem } from '../../lib/security/secureStorage';
 import { listLosesItems, parsePantry } from '../../lib/security/validate';
+import { writeConfirmed } from '../../lib/ambiguousWrite';
+import { applyConsumption } from './consume';
 import type { CatalogFood } from './foodCatalog';
 import type { PantryItem } from './types';
 
@@ -38,7 +40,8 @@ const serial = serialQueue();
 function mutate<T>(change: (items: PantryItem[]) => { next: PantryItem[]; result: T }): Promise<T> {
   const task = async () => {
     const { next, result } = change(await load());
-    await setSecureItem(KEY, JSON.stringify(next));
+    const json = JSON.stringify(next);
+    await writeConfirmed(() => setSecureItem(KEY, json), () => getSecureItem(KEY), json);
     cache = next;
     listeners.forEach((l) => l(next));
     return result;
@@ -75,20 +78,9 @@ export function removePantryItem(id: string): Promise<void> {
   return mutate((items) => ({ next: items.filter((p) => p.id !== id), result: undefined }));
 }
 
-/** Take what a meal used out of the pantry. Items that run out are removed. */
+/** Take what a meal used out of the pantry. Items that run out are removed. One write covers every ingredient. */
 export function consumeFromPantry(used: { itemId: string; grams: number }[]): Promise<void> {
-  return mutate((items) => {
-    const next = items
-      .map((p) => {
-        const u = used.find((x) => x.itemId === p.id);
-        if (!u) return p;
-        const perUnit = p.unit === 'pcs' ? p.gramsPerPiece ?? 100 : 1;
-        const left = p.quantity - u.grams / perUnit;
-        return { ...p, quantity: p.unit === 'pcs' ? Math.round(left * 4) / 4 : Math.round(left) };
-      })
-      .filter((p) => p.quantity > 0.01);
-    return { next, result: undefined };
-  });
+  return mutate((items) => ({ next: applyConsumption(items, used), result: undefined }));
 }
 
 export function itemFromCatalog(food: CatalogFood, quantity: number, expiresOn?: string): Omit<PantryItem, 'id'> {

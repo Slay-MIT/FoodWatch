@@ -1,11 +1,12 @@
-import { useMemo, useState } from 'react';
-import { FlatList, Pressable, Text, View } from 'react-native';
+import { useMemo, useState, useSyncExternalStore } from 'react';
+import { ActivityIndicator, FlatList, Pressable, Text, View } from 'react-native';
 import { logSuggestedMeal, mealTypeNow, useRemainingToday } from '../appBridge';
 import { Switch } from '../../../ui';
 import { consumeFromPantry, usePantry } from '../pantryStore';
 import { useMealCaps } from '../pantrySettings';
 import { suggestMeals, type MealSuggestion } from '../suggest';
 import type { MealType } from '../types';
+import { createMealLogger, type LogOutcome } from '../mealLogger';
 import { Chips } from './Chips';
 import { MacroRow } from './MacroRow';
 import { MealCapsEditor } from './MealCapsEditor';
@@ -19,6 +20,16 @@ const MEALS: { value: MealType; label: string }[] = [
   { value: 'snack', label: 'Snack' },
 ];
 
+// Module-level so a card scrolling off screen (or this tab unmounting) can't lose a pending pantry update.
+const subs = new Set<() => void>();
+const logger = createMealLogger(() => subs.forEach((l) => l()));
+const subscribe = (l: () => void) => {
+  subs.add(l);
+  return () => {
+    subs.delete(l);
+  };
+};
+
 export function MealIdeas({ onAddFood }: { onAddFood?: () => void }) {
   const { colors, s } = usePantryStyles();
   const { items } = usePantry();
@@ -27,6 +38,7 @@ export function MealIdeas({ onAddFood }: { onAddFood?: () => void }) {
   const [almost, setAlmost] = useState(false);
   const caps = useMealCaps();
   const [editCaps, setEditCaps] = useState(false);
+  const pending = useSyncExternalStore(subscribe, logger.list);
 
   const suggestions = useMemo(
     () =>
@@ -34,10 +46,15 @@ export function MealIdeas({ onAddFood }: { onAddFood?: () => void }) {
     [items, remaining, mealType, almost, caps],
   );
 
-  const onLog = async (sg: MealSuggestion, usedPantry: boolean) => {
-    await logSuggestedMeal(sg.name, sg.nutrition, mealType);
-    if (usedPantry) await consumeFromPantry(sg.ingredients.map((i) => ({ itemId: i.itemId, grams: i.grams })));
-  };
+  const keyOf = (sg: MealSuggestion) => `${sg.recipeId}|${mealType}`;
+
+  const onLog = (sg: MealSuggestion, usedPantry: boolean): Promise<LogOutcome> =>
+    logger.log(
+      keyOf(sg),
+      { name: sg.name, calories: sg.nutrition.calories },
+      usedPantry ? sg.ingredients.map((i) => ({ itemId: i.itemId, grams: i.grams })) : null,
+      { saveMeal: () => logSuggestedMeal(sg.name, sg.nutrition, mealType), deduct: consumeFromPantry },
+    );
 
   return (
     <>
@@ -47,6 +64,34 @@ export function MealIdeas({ onAddFood }: { onAddFood?: () => void }) {
       contentContainerStyle={{ paddingBottom: 40 }}
       ListHeaderComponent={
         <View>
+          {pending.map((p) => (
+            <View key={p.key} style={[s.card, { marginTop: 12, borderColor: colors.warn }]}>
+              <Text style={s.title}>Meal saved. Pantry could not be updated.</Text>
+              <Text style={[s.muted, { marginTop: 4 }]}>
+                {p.name} ({p.calories} kcal) is in your log. Retrying only updates the pantry; it does not log the meal again.
+              </Text>
+              <View style={{ flexDirection: 'row', marginTop: 10 }}>
+                {p.retrying ? (
+                  <View style={[s.button, { flex: 1 }]}>
+                    <ActivityIndicator color={colors.accentText} />
+                  </View>
+                ) : (
+                  <>
+                    <Pressable accessibilityRole="button" onPress={() => void logger.retryPantry(p.key, consumeFromPantry)} style={[s.button, { flex: 1 }]}>
+                      <Text style={s.buttonText}>Retry pantry update</Text>
+                    </Pressable>
+                    <Pressable
+                      accessibilityRole="button"
+                      onPress={() => logger.dismiss(p.key)}
+                      style={[s.button, { flex: 1, marginLeft: 8, backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border }]}
+                    >
+                      <Text style={[s.buttonText, { color: colors.text }]}>Dismiss</Text>
+                    </Pressable>
+                  </>
+                )}
+              </View>
+            </View>
+          ))}
           <View style={[s.card, { marginTop: 12 }]}>
             <Text style={s.muted}>Left for today</Text>
             {remaining ? (
@@ -87,7 +132,7 @@ export function MealIdeas({ onAddFood }: { onAddFood?: () => void }) {
           )}
         </View>
       }
-      renderItem={({ item }) => <SuggestionCard suggestion={item} onLog={onLog} />}
+      renderItem={({ item }) => <SuggestionCard suggestion={item} onLog={onLog} awaitingPantry={pending.some((p) => p.key === keyOf(item))} />}
     />
     <MealCapsEditor visible={editCaps} caps={caps} onClose={() => setEditCaps(false)} />
     </>

@@ -6,7 +6,8 @@ import { dayKey, mealForTime } from './dates';
 import { newId } from './id';
 import { relocatePhotoUri } from './photoPath';
 import { serialQueue } from './serialQueue';
-import { backupSecureItem, getSecureItems, setSecureItem } from './security/secureStorage';
+import { writeConfirmed } from './ambiguousWrite';
+import { backupSecureItem, getSecureItem, getSecureItems, setSecureItem } from './security/secureStorage';
 import { parseDayChecked } from './security/validate';
 
 /**
@@ -130,7 +131,8 @@ export function preloadDay(date: string): Promise<void> {
 const serial = serialQueue();
 
 async function commit(date: string, next: LogEntry[]) {
-  await setSecureItem(PREFIX + date, JSON.stringify(next));
+  const json = JSON.stringify(next);
+  await writeConfirmed(() => setSecureItem(PREFIX + date, json), () => getSecureItem(PREFIX + date), json);
   days.set(date, next);
   emit();
 }
