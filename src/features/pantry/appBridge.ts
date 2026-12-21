@@ -5,6 +5,7 @@
 import { mealForTime } from '../../lib/dates';
 import { useMemo } from 'react';
 import { dayNutrients, getDayTotals, logMeal, useDayEntries } from '../../lib/logStore';
+import type { Submission } from '../../lib/submission';
 import { loadSettings } from '../../lib/settings';
 import { getDayGoals, useDayBudget } from '../health';
 import { searchUsdaList } from '../../lib/usda';
@@ -40,8 +41,9 @@ export function useRemainingToday(): NutritionFacts | null {
   return useMemo(() => (entries && goals.calories ? remainingFrom(goals, dayNutrients(entries)) : null), [entries, goals]);
 }
 
-export async function logSuggestedMeal(name: string, facts: NutritionFacts, meal: MealType): Promise<void> {
-  await logMeal(name, facts, meal);
+export async function logSuggestedMeal(name: string, facts: NutritionFacts, meal: MealType, submission: Submission): Promise<{ id: string }> {
+  const saved = await logMeal(name, facts, meal, submission);
+  return { id: saved.id };
 }
 
 /** Meal by clock time; the same rule the food log uses (see mealForTime). */
