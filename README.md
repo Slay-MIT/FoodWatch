@@ -41,8 +41,10 @@ Everything runs on the phone: no account, no paid API, and meal photos never lea
 FoodWatch is installed as a real standalone app, not run inside Expo Go. No Mac and no paid Apple
 Developer account are needed.
 
-1. Every merge into `develop` builds an unsigned app on a free GitHub macOS runner
-   ([ios-build.yml](.github/workflows/ios-build.yml)). The newest build is always at
+1. Every merge into `develop` builds the app without an Apple signature on a free GitHub macOS
+   runner ([ios-build.yml](.github/workflows/ios-build.yml)); Sideloadly signs it with your
+   Apple ID in step 3. (PR 32 adds an ad-hoc signature in CI only to carry the Apple Health
+   permission.) The newest build is always at
    https://github.com/Slay-MIT/FoodWatch/releases/download/develop-latest/FoodWatch.ipa
 2. On a Windows PC, install iTunes from apple.com (the website installer, not the Microsoft
    Store app), iCloud for Windows (Apple now offers it only through the Microsoft Store) and
@@ -56,13 +58,33 @@ A free Apple ID signs apps for 7 days, so run Sideloadly again once a week; your
 SideStore can do the weekly refresh on the phone instead. Full guide, including SideStore and
 troubleshooting: [docs/INSTALL_IPHONE.md](docs/INSTALL_IPHONE.md).
 
-## How it works
+## Architecture
 
+Everything runs on the phone. A meal photo goes through the dish classifier first; only an
+unsure guess or a mixed plate goes to the slower food-list model. Nutrition comes from tables
+built into the app, and the log is encrypted before it is stored. The one live network call
+is the barcode lookup in Open Food Facts.
+
+```mermaid
+flowchart LR
+  Photo["Meal photo"] --> CLS["Dish classifier<br/>Core ML, top 3"]
+  CLS -->|"top guess 50% or more"| Dish["Dish at standard serving<br/>Small / Medium / Large"]
+  CLS -->|"unsure, or several foods"| VLM["SmolVLM on device<br/>foods + grams"]
+  Dish --> Nut["Nutrition lookup<br/>Katori, USDA table, catalog"]
+  VLM --> Nut
+  Nut --> Review["Review and edit"]
+  Review --> Store[("Encrypted log<br/>AES-256-GCM, keychain key")]
+  Barcode["Barcode"] -->|"HTTPS, allow-listed"| OFF(["Open Food Facts"])
+  OFF --> Review
+  Store --> Ideas["Pantry meal ideas<br/>sized to what is left today"]
 ```
-photo ─► dish classifier (Core ML) ──sure──► dish + standard serving ─┐
-             │                                                         ├─► USDA / built-in
-             └─unsure or "multiple foods"─► SmolVLM: foods + grams ────┘    nutrition ─► review ─► log
-```
+
+The full write-up, with diagrams for each flow (scan, nutrition lookup, barcode and label
+photos, pantry suggestions, storage and security, build and model pipeline) and the files
+behind each step, is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). It also covers open,
+unmerged PRs, labelled by number: quick re-log (PR 31), Apple Health activity (PR 32), label
+parsing (PR 33), saved-food identity (PR 34), keeping meal corrections (PR 35) and safe
+meal and pantry saves (PR 37). In short:
 
 - **Dish classifier.** EfficientNetV2-S trained on Food-101 plus 27 Indian dishes. The weights
   live in the `models-v2` GitHub release. CI converts them to Core ML on the macOS runner

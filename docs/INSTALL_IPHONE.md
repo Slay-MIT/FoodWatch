@@ -7,19 +7,24 @@ No Mac and no paid Apple Developer account are needed.
 
 1. **GitHub builds the app.** Every merge into `develop` runs
    `.github/workflows/ios-build.yml` on a free GitHub macOS machine (free because
-   the repo is public). It produces an *unsigned* app file, `FoodWatch.ipa`.
+   the repo is public). Xcode builds it *unsigned* and CI packs it as `FoodWatch.ipa`.
+   With PR 32 (Apple Health, not merged yet), CI also signs it *ad hoc* (no Apple
+   account or certificate) only to embed the Apple Health entitlement. That signature
+   alone does not let it run on an iPhone.
 2. **One fixed download link** always has the newest develop build:
    https://github.com/Slay-MIT/FoodWatch/releases/download/develop-latest/FoodWatch.ipa
    (Bookmark it in Safari on the phone.)
 3. **Your free Apple ID signs it.** An iPhone only opens apps signed with an Apple
    certificate. A free Apple ID gets a personal certificate that lasts **7 days**
    and works only on your own devices. SideStore (on the phone) or Sideloadly
-   (on the PC) asks Apple for it and signs the app.
+   (on the PC) asks Apple for it and signs the app. This final signature replaces
+   CI's; the tool copies the entitlements over, and some tools may drop them
+   (see Apple Health below).
 
 The build is a **Release** build: all JavaScript is bundled inside, so the app
 runs on its own with no PC or Metro server.
 
-## Option A (recommended): SideStore, no cable after setup
+## Option A: SideStore, no cable after setup
 
 SideStore is a free, open-source app that signs and refreshes apps on the
 iPhone itself. You need the PC only once, to install it.
@@ -47,7 +52,7 @@ iPhone itself. You need the PC only once, to install it.
 background, or tap **Refresh All** in My Apps. If you miss it, the app just
 won't open until you refresh; data stays.
 
-## Option B: Sideloadly on the PC
+## Option B: Sideloadly on the PC (the setup this project uses)
 
 1. Install iTunes (apple.com website installer), iCloud for Windows (Microsoft Store,
    the only place Apple offers it now) and **Sideloadly** (https://sideloadly.io).
@@ -60,6 +65,14 @@ won't open until you refresh; data stays.
 5. Every 7 days, run it again with the same Apple ID. After the first USB
    install you can enable Wi-Fi sync so the cable isn't needed, but the PC must
    be on and on the same Wi-Fi.
+
+## Apple Health (PR 32, not merged yet)
+
+Apple allows HealthKit with a free Apple ID, and the PR 32 build carries the permission,
+but some sideloaders drop it when they re-sign (SideStore is reported to). If turning
+it on in Settings > Apple Health says this install wasn't given Apple Health access,
+that is what happened; everything else keeps working. Try Sideloadly first. This hasn't
+been checked on a device yet; PR 32 adds a checklist for it.
 
 ## Limits of a free Apple ID
 
