@@ -135,12 +135,15 @@ test('uncertain grouped save, then retry: stored once, photos copied once', asyn
   s.fs.files.add(a.photoUri!).add(b.photoUri!);
   seed(s, yesterday, [a, b]);
   seed(s, today, []);
+  await s.log.getDayTotals(today); // the day is already loaded on screen; only the read-back below fails
   const pick = await pickFor(s, yesterday, today, 'dinner');
   const attempt = s.prepareRelog(pick, today, 'dinner');
   const r = s.createRelogger(s.log);
   s.fake.setFault = 'after'; // stored, then the acknowledgement is lost
+  s.fake.getFault = true; // and reading it back fails too, so the outcome is truly unknown
   await assert.rejects(r.save(attempt));
   s.fake.setFault = null;
+  s.fake.getFault = false;
   assert.equal(stored(s, today).length, 2, 'the first try landed');
   assert.equal(s.fs.copies, 2);
   await r.save(attempt); // "Try again" with the same Submission
