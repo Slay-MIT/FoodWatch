@@ -26,7 +26,8 @@ export function createLogAgain(deps: AgainDeps, makeSubmission: () => Submission
     if (busy.has(key)) return { status: 'ignored' }; // before any await
     busy.add(key);
     // A retry reuses the earlier Submission and the meal as it was then, so the payload is identical.
-    const attempt = pending.get(key) ?? { submission: makeSubmission(), entry: source };
+    const earlier = pending.get(key);
+    const attempt = earlier ?? { submission: makeSubmission(), entry: source };
     try {
       const saved = await deps.again(attempt.entry, attempt.submission);
       pending.delete(key);
@@ -36,7 +37,10 @@ export function createLogAgain(deps: AgainDeps, makeSubmission: () => Submission
         pending.set(key, attempt);
         return { status: 'unknown' };
       }
-      pending.delete(key); // confirmed failure: nothing was stored
+      // A first attempt that confirmed-failed stored nothing: forget it. But an earlier unknown
+      // attempt stays pending on ANY error (e.g. storage still unreadable) until its outcome is
+      // positively established, so the retry keeps the same id, date and time.
+      if (!earlier) pending.delete(key);
       throw error;
     } finally {
       busy.delete(key);
@@ -46,12 +50,14 @@ export function createLogAgain(deps: AgainDeps, makeSubmission: () => Submission
   return {
     run,
     isPending: (sourceId: string) => pending.has(sourceId),
-    /** After an unknown result: is the meal stored? Rejects (stays pending) if storage can't be read. */
+    /** After an unknown result: is the meal stored? Rejects (stays pending) if storage can't be read. Keeps the Submission when it is not stored. */
     async check(sourceId: string): Promise<'found' | 'none' | 'ignored'> {
       const p = pending.get(sourceId);
       if (!p || busy.has(sourceId)) return 'ignored';
       const found = await deps.find(p.submission.date, p.submission.id);
-      pending.delete(sourceId);
+      // Found: done. Not found: the Submission (id, date, time) is KEPT, so an explicit retry
+      // saves under the original day even if midnight has passed.
+      if (found) pending.delete(sourceId);
       return found ? 'found' : 'none';
     },
   };
