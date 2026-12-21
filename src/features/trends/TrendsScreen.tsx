@@ -8,6 +8,7 @@ import { dayNutrients, useDaysEntries } from '../../lib/logStore';
 import { useSettings } from '../../lib/settings';
 import { Card, MacroBar, ScreenHeader, SectionHeader, Segmented, font, radius, space, useTheme, type Theme } from '../../ui';
 import { dayStatus } from '../calendar/goalStatus';
+import { BASE_GOAL_NOTE, useHealthStatus } from '../health';
 import { BarChart, type Bar } from './BarChart';
 import {
   METRIC_LABEL,
@@ -56,6 +57,11 @@ export default function TrendsScreen() {
   const [selected, setSelected] = useState<string | undefined>();
   const { goals, profile } = useSettings();
   const goalKind = profile?.goal ?? 'maintain';
+  // History is judged against the stored goal; Apple Health activity isn't added to past
+  // days (no goal history is kept). Say so whenever Today's budget can differ from it.
+  const health = useHealthStatus();
+  const baseGoalOnly = health.status === 'on' && health.adjust;
+  const goalWord = baseGoalOnly ? 'Base goal' : 'Goal';
 
   const days = useMemo(() => periodDays(range, anchor), [range, anchor]);
   const prevDays = useMemo(() => periodDays(range, shiftPeriod(range, anchor, -1)), [range, anchor]);
@@ -166,7 +172,7 @@ export default function TrendsScreen() {
               <Text style={[font.callout, { color: t.muted, fontWeight: '400' }]}> {METRIC_UNIT[metric]}</Text>
             </Text>
             <Text style={[font.footnote, { color: t.muted }]}>
-              Goal {fmtUnit(goal, metric)}
+              {goalWord} {fmtUnit(goal, metric)}
               {!sel && change !== undefined ? ` · ${change >= 0 ? '+' : '−'}${fmtUnit(Math.abs(change), metric)} vs ${prevName}` : ''}
               {sel && sel.day === today ? ' · today so far' : ''}
             </Text>
@@ -177,7 +183,7 @@ export default function TrendsScreen() {
           <View style={styles.legend}>
             <View style={styles.legendItem}>
               <View style={[styles.dash, { borderColor: t.text }]} />
-              <Text style={[font.caption, { color: t.muted }]}>Goal</Text>
+              <Text style={[font.caption, { color: t.muted }]}>{goalWord}</Text>
             </View>
             {isCurrent ? (
               <View style={styles.legendItem}>
@@ -205,6 +211,7 @@ export default function TrendsScreen() {
             hint={summary.high[metric] ? dayLabel(summary.high[metric]!.day) : METRIC_UNIT[metric]}
           />
         </View>
+        {baseGoalOnly ? <Text style={[font.footnote, { color: t.muted }]}>{BASE_GOAL_NOTE}</Text> : null}
 
         <SectionHeader title="Average per day" />
         <Card style={{ gap: space.md }}>

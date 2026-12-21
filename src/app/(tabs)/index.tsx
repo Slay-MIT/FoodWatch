@@ -6,14 +6,13 @@ import { useEffect, useRef, useState } from 'react';
 import { ActionSheetIOS, Alert, AppState, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { DaySummary } from '../../components/DaySummary';
-import { activityBonus, useHealthDay, WorkoutsCard } from '../../features/health';
+import { activityText, useDayBudget, WorkoutsCard } from '../../features/health';
 import { DownloadNotice, loadScannerState, useScanner } from '../../features/scanner';
 import { useTheme } from '../../components/theme';
 import { dayKey, dayLabel, longDate, shiftDay } from '../../lib/dates';
 import { grams, kcal } from '../../lib/format';
 import { dayNutrients, deleteEntry, entryNutrients, logAgain, useDayEntries } from '../../lib/logStore';
 import { describeError } from '../../lib/errors';
-import { useSettings } from '../../lib/settings';
 import { MEAL_LABELS, MEALS, type LogEntry } from '../../types/log';
 import { EmptyState, ScreenHeader, SkeletonCard } from '../../ui';
 
@@ -44,9 +43,9 @@ export default function TodayScreen() {
     return () => sub.remove();
   }, []);
   const entries = useDayEntries(date);
-  const { goals, profile } = useSettings();
-  const health = useHealthDay(date);
-  const activity = health ? { activeKcal: health.activeKcal, bonus: activityBonus(health.activeKcal, profile) } : undefined;
+  // The calorie goal here is the day's budget, with any Apple Health adjustment already in it.
+  const { goals, budget, reading, health } = useDayBudget(date);
+  const activityNote = activityText(health, reading, budget);
   const totals = dayNutrients(entries ?? []);
   const isToday = date === dayKey();
 
@@ -95,9 +94,9 @@ export default function TodayScreen() {
       />
 
       <ScrollView contentContainerStyle={styles.content}>
-        <DaySummary totals={totals} goals={goals} activity={activity} />
+        <DaySummary totals={totals} goals={goals} activityNote={activityNote} />
 
-        {health ? <WorkoutsCard workouts={health.workouts} /> : null}
+        {reading ? <WorkoutsCard workouts={reading.workouts} /> : null}
 
         {MEALS.map((meal) => {
           const list = (entries ?? []).filter((e) => e.meal === meal);

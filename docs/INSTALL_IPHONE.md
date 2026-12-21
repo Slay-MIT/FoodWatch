@@ -72,6 +72,7 @@ won't open until you refresh; data stays.
   drop it when they re-sign (SideStore is reported to). If turning it on shows
   "This install of FoodWatch wasn't given Apple Health access", that's what
   happened; everything else keeps working. Sideloadly is the one to try first.
+  Device checks: `APPLE_HEALTH_CHECKLIST.md`.
 
 ## If something goes wrong
 

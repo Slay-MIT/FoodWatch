@@ -5,7 +5,8 @@
 import { mealForTime } from '../../lib/dates';
 import { useMemo } from 'react';
 import { dayNutrients, getDayTotals, logMeal, useDayEntries } from '../../lib/logStore';
-import { getSettings, loadSettings, useSettings } from '../../lib/settings';
+import { loadSettings } from '../../lib/settings';
+import { getDayGoals, useDayBudget } from '../health';
 import { searchUsdaList } from '../../lib/usda';
 import type { NutritionFacts } from '../../types/nutrition';
 import { remainingFrom } from './suggest';
@@ -20,7 +21,8 @@ function todayISO(): string {
 /** What's left of today's goals, or null when no calorie goal is set. */
 export async function getRemainingToday(): Promise<NutritionFacts | null> {
   await loadSettings();
-  const goals = getSettings().goals;
+  // Same budget as Today: the stored goal plus any Apple Health adjustment, added once.
+  const goals = getDayGoals(todayISO());
   if (!goals || !goals.calories) return null;
   const eaten = await getDayTotals(todayISO());
   return remainingFrom(goals, eaten);
@@ -31,8 +33,10 @@ export async function getRemainingToday(): Promise<NutritionFacts | null> {
  * or edited anywhere, without re-reading storage.
  */
 export function useRemainingToday(): NutritionFacts | null {
-  const entries = useDayEntries(todayISO());
-  const { goals } = useSettings();
+  const date = todayISO();
+  const entries = useDayEntries(date);
+  // Same budget as Today (useDayBudget), so "left for today" matches on both screens.
+  const { goals } = useDayBudget(date);
   return useMemo(() => (entries && goals.calories ? remainingFrom(goals, dayNutrients(entries)) : null), [entries, goals]);
 }
 

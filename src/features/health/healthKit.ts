@@ -1,5 +1,5 @@
 import { Platform } from 'react-native';
-import { activityLabel, dayRange, type HealthDay, type HealthWorkout } from './budget';
+import { activityLabel, dayRange, type HealthWorkout } from './budget';
 
 /**
  * Thin wrapper over @kingstinct/react-native-healthkit, read-only. Loaded lazily: the
@@ -22,6 +22,12 @@ function hk(): HK | null {
   return mod;
 }
 
+function need(): HK {
+  const m = hk();
+  if (!m) throw new Error('Apple Health is not available in this build.');
+  return m;
+}
+
 export function healthKitAvailable(): boolean {
   return hk() !== null;
 }
@@ -30,44 +36,43 @@ const READ = ['HKQuantityTypeIdentifierActiveEnergyBurned', 'HKWorkoutTypeIdenti
 
 /**
  * Shows Apple's Health permission sheet (only the first time; later calls return at once).
- * iOS never says whether reading was allowed, so a "no" just reads as zero activity.
- * Throws when the install has no HealthKit entitlement, which is what a sideloader
- * that drops it causes.
+ * iOS never says whether reading was allowed, so a "no" looks the same as no data.
+ * Throws when the install has no HealthKit entitlement.
  */
 export async function requestHealthAccess(): Promise<void> {
-  const m = hk();
-  if (!m) throw new Error('Apple Health is not available in this build.');
-  await m.requestAuthorization({ toRead: READ });
+  await need().requestAuthorization({ toRead: READ });
 }
 
-/** True when an error means this install can't use HealthKit at all (no entitlement). */
-export function isMissingEntitlement(e: unknown): boolean {
-  return /entitlement/i.test(e instanceof Error ? e.message : String(e));
-}
-
-export async function readHealthDay(date: string): Promise<HealthDay> {
-  const m = hk();
-  if (!m) return { activeKcal: 0, workouts: [] };
+const filterFor = (date: string) => {
   const { start, end } = dayRange(date);
-  const filter = { date: { startDate: start, endDate: end } };
-  const [stats, workouts] = await Promise.all([
-    m.queryStatisticsForQuantity('HKQuantityTypeIdentifierActiveEnergyBurned', ['cumulativeSum'], { filter, unit: 'kcal' }),
-    m.queryWorkoutSamples({ filter, limit: 20, ascending: true }),
-  ]);
-  const out: HealthWorkout[] = workouts.map((w) => {
+  return { date: { startDate: start, endDate: end } };
+};
+
+/** The day's active energy sum, undefined when HealthKit has no samples for it. */
+export async function readEnergySum(date: string): Promise<{ quantity?: number; unit?: string } | undefined> {
+  const stats = await need().queryStatisticsForQuantity('HKQuantityTypeIdentifierActiveEnergyBurned', ['cumulativeSum'], {
+    filter: filterFor(date),
+    unit: 'kcal',
+  });
+  return stats.sumQuantity;
+}
+
+export async function readWorkouts(date: string): Promise<HealthWorkout[]> {
+  const m = need();
+  const workouts = await m.queryWorkoutSamples({ filter: filterFor(date), limit: 20, ascending: true });
+  return workouts.map((w) => {
     const minutes = (new Date(w.endDate).getTime() - new Date(w.startDate).getTime()) / 60_000;
     const energy = w.totalEnergyBurned;
     const kcal = energy ? (/kj/i.test(energy.unit) ? energy.quantity / 4.184 : energy.quantity) : undefined;
     const item: HealthWorkout = {
       id: w.uuid,
       activity: activityLabel(m.WorkoutActivityType[w.workoutActivityType]),
-      minutes: Math.round(minutes),
-      kcal: kcal && kcal > 0 ? Math.round(kcal) : undefined,
+      minutes: Number.isFinite(minutes) ? Math.max(0, Math.round(minutes)) : 0,
+      kcal: kcal !== undefined && Number.isFinite(kcal) && kcal > 0 ? Math.round(kcal) : undefined,
       source: w.sourceRevision?.source?.name,
       start: new Date(w.startDate).toISOString(),
     };
     w.dispose?.();
     return item;
   });
-  return { activeKcal: Math.round(stats.sumQuantity?.quantity ?? 0), workouts: out };
 }

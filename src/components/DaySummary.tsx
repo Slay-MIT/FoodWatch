@@ -6,12 +6,14 @@ import type { Nutrients } from '../types/nutrition';
 import { ProgressBar } from './ProgressBar';
 import { radius, space, useTheme } from '../ui/theme';
 
-/** Apple Health activity for the day: what was burned, and how much of it is added to the goal. */
-export type DayActivity = { activeKcal: number; bonus: number };
-
-export function DaySummary({ totals, goals, activity }: { totals: Nutrients; goals: Goals; activity?: DayActivity }) {
+/**
+ * `goals` is the day's goals as shown, already including any Apple Health adjustment
+ * (see useDayBudget); this component never adds anything to them. `activityNote` is the
+ * Apple Health line under the bar, if any.
+ */
+export function DaySummary({ totals, goals, activityNote }: { totals: Nutrients; goals: Goals; activityNote?: string | null }) {
   const t = useTheme();
-  const budget = goals.calories + (activity?.bonus ?? 0);
+  const budget = goals.calories;
   const left = budget - totals.calories;
   const macros = [
     { label: 'Protein', key: 'protein', color: t.protein },
@@ -33,17 +35,10 @@ export function DaySummary({ totals, goals, activity }: { totals: Nutrients; goa
         </View>
       </View>
       <ProgressBar value={totals.calories} max={budget} color={t.calories} height={12} />
-      {activity ? (
-        <View
-          style={styles.activity}
-          accessible
-          accessibilityLabel={`Apple Health: ${kcal(activity.activeKcal)} active calories burned. ${activity.bonus > 0 ? `Plus ${kcal(activity.bonus)} added to your goal.` : 'Your goal already covers this.'}`}
-        >
+      {activityNote ? (
+        <View style={styles.activity}>
           <Ionicons name="flame-outline" size={15} color={t.muted} />
-          <Text style={{ color: t.muted, flex: 1, fontSize: 13 }} numberOfLines={2}>
-            {kcal(activity.activeKcal)} kcal burned
-            {activity.bonus > 0 ? `, +${kcal(activity.bonus)} added to your goal` : ', already counted in your goal'}
-          </Text>
+          <Text style={{ color: t.muted, flex: 1, fontSize: 13 }}>{activityNote}</Text>
         </View>
       ) : null}
 

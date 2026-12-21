@@ -11,6 +11,7 @@ import { dayNutrients, entryNutrients, useDaysEntries } from '../../lib/logStore
 import { useSettings } from '../../lib/settings';
 import { MEAL_LABELS, type LogEntry } from '../../types/log';
 import { Card, EmptyState, ScreenHeader, SectionHeader, font, radius, space, useTheme, type Theme } from '../../ui';
+import { BASE_GOAL_NOTE, useHealthStatus } from '../health';
 import { currentStreak, dayStatus, daysInMonth, monthGrid, monthOf, shiftMonth, type DayStatus } from './goalStatus';
 
 // GUESS: weeks start on Sunday, like the iOS Calendar app in the US.
@@ -44,6 +45,10 @@ export default function CalendarScreen() {
   const [selected, setSelected] = useState(start);
   const { goals, profile } = useSettings();
   const goalKind = profile?.goal ?? 'maintain';
+  // Past days are judged against the stored goal (no goal history is kept), not Today's
+  // Apple Health-adjusted budget. Label it whenever the two can differ.
+  const health = useHealthStatus();
+  const baseGoalOnly = health.status === 'on' && health.adjust;
 
   // Load the shown month plus the days before it, so a streak can run back
   // across the month boundary. Capped at 60 days of lookback.
@@ -178,9 +183,10 @@ export default function CalendarScreen() {
 
         <View style={styles.stats}>
           <Stat label="Goals met" value={logged.length ? `${met} of ${logged.length}` : '–'} hint={logged.length ? 'logged days' : 'no days logged'} />
-          <Stat label="Avg calories" value={logged.length ? kcal(avg) : '–'} hint={`goal ${kcal(goals.calories)}`} />
+          <Stat label="Avg calories" value={logged.length ? kcal(avg) : '–'} hint={`${baseGoalOnly ? 'base goal' : 'goal'} ${kcal(goals.calories)}`} />
           <Stat label="Streak" value={`${streak}`} hint={streak === 1 ? 'day' : 'days'} />
         </View>
+        {baseGoalOnly ? <Text style={[font.footnote, { color: t.muted }]}>{BASE_GOAL_NOTE}</Text> : null}
 
         <SectionHeader
           title={`${dayLabel(selected)} · ${selected === today && selectedStatus !== 'met' ? 'In progress' : STATUS_LABEL[selectedStatus]}`}
