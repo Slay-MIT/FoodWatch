@@ -4,8 +4,10 @@ import type { FoodItem, LogEntry, Meal } from '../types/log';
 import { scaleNutrients, sumNutrients, ZERO_NUTRIENTS, type Nutrients, type NutritionFacts } from '../types/nutrition';
 import { dayKey, mealForTime } from './dates';
 import { newId } from './id';
-import { getSecureItems, setSecureItem } from './security/secureStorage';
-import { parseDay } from './security/validate';
+import { relocatePhotoUri } from './photoPath';
+import { serialQueue } from './serialQueue';
+import { backupSecureItem, getSecureItems, setSecureItem } from './security/secureStorage';
+import { parseDayChecked } from './security/validate';
 
 /**
  * Food log storage. Entries are kept encrypted, in one AsyncStorage key per day
@@ -37,15 +39,23 @@ const pending = new Map<string, Promise<LogEntry[]>>();
 const waiting = new Map<string, { resolve: (e: LogEntry[]) => void; reject: (e: unknown) => void }>();
 let queue: string[] = [];
 
-function parseStored(date: string, raw: string | null): LogEntry[] {
-  if (!raw) return [];
+function parseStored(date: string, raw: string | null): { entries: LogEntry[]; damaged: boolean } {
+  if (!raw) return { entries: [], damaged: false };
   try {
-    return parseDay(raw);
+    const { entries, damaged } = parseDayChecked(raw);
+    if (damaged) console.warn(`Part of the log for ${date} needed repair; a backup was kept.`);
+    return { entries: entries.map(withCurrentPhotoPath), damaged };
   } catch (e) {
     // Unreadable day: show it as empty instead of a skeleton that never ends.
     console.warn(`Could not read the log for ${date}`, e);
-    return [];
+    return { entries: [], damaged: true };
   }
+}
+
+function withCurrentPhotoPath(e: LogEntry): LogEntry {
+  if (!e.photoUri) return e;
+  const photoUri = relocatePhotoUri(e.photoUri, Paths.document.uri);
+  return photoUri === e.photoUri ? e : { ...e, photoUri };
 }
 
 async function flush() {
@@ -55,16 +65,38 @@ async function flush() {
   batch.forEach((d) => waiting.delete(d));
   try {
     const raws = await getSecureItems(batch.map((d) => PREFIX + d));
+    const parsed = batch.map((d, i) => parseStored(d, raws[i]));
+    // Keep the stored original of a repaired day before any save can replace it.
+    // Days are published only after that, so no write can start first.
+    await Promise.all(batch.map((d, i) => (parsed[i].damaged ? backupSecureItem(PREFIX + d).catch(() => {}) : undefined)));
     batch.forEach((d, i) => {
-      if (!days.has(d)) days.set(d, parseStored(d, raws[i]));
+      if (!days.has(d)) days.set(d, parsed[i].entries);
     });
     emit();
     waits.forEach(([d, w]) => w.resolve(days.get(d)!));
   } catch (e) {
     waits.forEach(([, w]) => w.reject(e));
+    retrySoon(batch);
   } finally {
     batch.forEach((d) => pending.delete(d));
   }
+}
+
+/*
+ * A failed read (e.g. the keychain was briefly unavailable) leaves the day unloaded,
+ * never empty, so nothing can overwrite it. Retry a few times so a screen waiting on
+ * it doesn't show a skeleton forever.
+ */
+const retries = new Map<string, number>();
+function retrySoon(dates: string[]) {
+  setTimeout(() => {
+    for (const d of dates) {
+      const n = retries.get(d) ?? 0;
+      if (n >= 5 || days.has(d)) continue;
+      retries.set(d, n + 1);
+      void loadDay(d).catch(() => {});
+    }
+  }, 1500);
 }
 
 function loadDay(date: string): Promise<LogEntry[]> {
@@ -88,8 +120,19 @@ export function preloadDay(date: string): Promise<void> {
   );
 }
 
-async function persist(date: string) {
-  await setSecureItem(PREFIX + date, JSON.stringify(days.get(date) ?? []));
+/*
+ * Writes to one day run one after another. Each reads the day's latest list inside
+ * its turn, so two saves close together (a double tap, a pantry meal while another
+ * save runs) can't both start from the same list and drop each other's change.
+ * Memory changes only after the encrypted write succeeds, so a failed save never
+ * leaves a meal on screen that isn't stored (and a retry can't make a duplicate).
+ */
+const serial = serialQueue();
+
+async function commit(date: string, next: LogEntry[]) {
+  await setSecureItem(PREFIX + date, JSON.stringify(next));
+  days.set(date, next);
+  emit();
 }
 
 function keepPhoto(uri: string | undefined): string | undefined {
@@ -106,33 +149,42 @@ function keepPhoto(uri: string | undefined): string | undefined {
   }
 }
 
-export async function addEntry(entry: Omit<LogEntry, 'id'>): Promise<LogEntry> {
-  const list = await loadDay(entry.date);
-  const saved: LogEntry = { ...entry, id: newId(), photoUri: keepPhoto(entry.photoUri) };
-  days.set(entry.date, [...list, saved].sort((a, b) => a.time.localeCompare(b.time)));
-  await persist(entry.date);
-  emit();
-  return saved;
+function deletePhoto(uri: string | undefined) {
+  if (!uri?.startsWith(Paths.document.uri)) return;
+  try {
+    new File(uri).delete();
+  } catch {}
 }
 
-export async function updateEntry(entry: LogEntry) {
-  const list = await loadDay(entry.date);
-  days.set(entry.date, list.map((e) => (e.id === entry.id ? entry : e)));
-  await persist(entry.date);
-  emit();
-}
-
-export async function deleteEntry(date: string, id: string) {
-  const list = await loadDay(date);
-  const victim = list.find((e) => e.id === id);
-  days.set(date, list.filter((e) => e.id !== id));
-  await persist(date);
-  emit();
-  if (victim?.photoUri?.startsWith(Paths.document.uri)) {
+export function addEntry(entry: Omit<LogEntry, 'id'>): Promise<LogEntry> {
+  return serial(entry.date, async () => {
+    const list = await loadDay(entry.date);
+    const photoUri = keepPhoto(entry.photoUri);
+    const saved: LogEntry = { ...entry, id: newId(), photoUri };
     try {
-      new File(victim.photoUri).delete();
-    } catch {}
-  }
+      await commit(entry.date, [...list, saved].sort((a, b) => a.time.localeCompare(b.time)));
+    } catch (e) {
+      if (photoUri !== entry.photoUri) deletePhoto(photoUri); // the copy made for this save
+      throw e;
+    }
+    return saved;
+  });
+}
+
+export function updateEntry(entry: LogEntry): Promise<void> {
+  return serial(entry.date, async () => {
+    const list = await loadDay(entry.date);
+    await commit(entry.date, list.map((e) => (e.id === entry.id ? entry : e)));
+  });
+}
+
+export function deleteEntry(date: string, id: string): Promise<void> {
+  return serial(date, async () => {
+    const list = await loadDay(date);
+    const victim = list.find((e) => e.id === id);
+    await commit(date, list.filter((e) => e.id !== id));
+    deletePhoto(victim?.photoUri);
+  });
 }
 
 /**

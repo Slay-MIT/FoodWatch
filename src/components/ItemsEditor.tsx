@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { newId } from '../lib/id';
 import { grams, kcal } from '../lib/format';
@@ -6,6 +6,10 @@ import { itemNutrients } from '../lib/logStore';
 import type { FoodItem, ManualSource, NutritionSource } from '../types/log';
 import { ZERO_NUTRIENTS } from '../types/nutrition';
 import { useTheme } from './theme';
+
+/** Most grams one food can have on the log; keeps a typo like 1000000 from breaking the meal. */
+export const MAX_ITEM_GRAMS = 10_000;
+const clampGrams = (g: number) => Math.min(Math.max(g, 1), MAX_ITEM_GRAMS);
 
 /** Editable list of foods: change grams, rename, remove, or add one by hand. */
 export function ItemsEditor({
@@ -55,9 +59,14 @@ function ItemRow({ item, onChange, onRemove }: { item: FoodItem; onChange: (p: P
   const t = useTheme();
   const n = itemNutrients(item);
   const [gramsText, setGramsText] = useState(String(item.grams));
+  // Follow grams set from outside this box (e.g. the Small / Medium / Large picker),
+  // but leave it alone while the person is typing a value that already matches.
+  useEffect(() => {
+    setGramsText((text) => (parseFloat(text.replace(',', '.')) === item.grams ? text : String(item.grams)));
+  }, [item.grams]);
 
   const step = (delta: number) => {
-    const g = Math.max(1, Math.round(item.grams + delta));
+    const g = clampGrams(Math.round(item.grams + delta));
     setGramsText(String(g));
     onChange({ grams: g });
   };
@@ -68,6 +77,7 @@ function ItemRow({ item, onChange, onRemove }: { item: FoodItem; onChange: (p: P
         <TextInput
           value={item.name}
           onChangeText={(name) => onChange({ name })}
+          maxLength={200}
           style={[styles.name, { color: t.text }]}
           accessibilityLabel="Food name"
         />
@@ -83,10 +93,11 @@ function ItemRow({ item, onChange, onRemove }: { item: FoodItem; onChange: (p: P
           <StepButton label="−" onPress={() => step(item.grams > 50 ? -10 : -5)} />
           <TextInput
             value={gramsText}
+            onEndEditing={() => setGramsText(String(item.grams))}
             onChangeText={(s) => {
               setGramsText(s);
-              const g = parseFloat(s);
-              if (g > 0) onChange({ grams: g });
+              const g = parseFloat(s.replace(',', '.'));
+              if (g > 0) onChange({ grams: clampGrams(g) });
             }}
             keyboardType="decimal-pad"
             style={[styles.gramsInput, { color: t.text, borderColor: t.border }]}
@@ -141,15 +152,15 @@ const FIELDS = [
 function ManualItemForm({ onAdd, onCancel }: { onAdd: (item: FoodItem) => void; onCancel: () => void }) {
   const t = useTheme();
   const [v, setV] = useState<Record<string, string>>({});
-  const num = (k: string) => parseFloat(v[k] ?? '') || 0;
+  const num = (k: string) => Math.min(Math.max(parseFloat((v[k] ?? '').replace(',', '.')) || 0, 0), MAX_ITEM_GRAMS * 10);
   const valid = (v.name ?? '').trim() && num('grams') > 0;
 
   const submit = () => {
-    const g = num('grams');
+    const g = clampGrams(num('grams'));
     const f = 100 / g;
     onAdd({
       id: newId(),
-      name: v.name!.trim(),
+      name: v.name!.trim().slice(0, 200),
       grams: g,
       portion: '',
       confidence: 'high',

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
-import { getSecureItem, setSecureItem } from '../../lib/security/secureStorage';
-import { parseMyFoods } from '../../lib/security/validate';
+import { serialQueue } from '../../lib/serialQueue';
+import { backupSecureItem, getSecureItem, setSecureItem } from '../../lib/security/secureStorage';
+import { listLosesItems, parseMyFoods } from '../../lib/security/validate';
 import { upsertMyFood, type MyFood } from './convert';
 
 /**
@@ -13,36 +14,55 @@ const MAX = 300;
 let cache: MyFood[] | null = null;
 const listeners = new Set<(foods: MyFood[]) => void>();
 
-async function load(): Promise<MyFood[]> {
-  if (cache) return cache;
-  const raw = await getSecureItem(KEY);
-  cache = raw ? (parseMyFoods(raw) as MyFood[]) : [];
-  return cache;
+let loading: Promise<MyFood[]> | null = null;
+
+function load(): Promise<MyFood[]> {
+  if (cache) return Promise.resolve(cache);
+  if (!loading) {
+    loading = (async () => {
+      const raw = await getSecureItem(KEY);
+      const foods = raw ? (parseMyFoods(raw) as MyFood[]) : [];
+      // Keep the stored original before a save can replace it with fewer foods.
+      if (raw && listLosesItems(raw, foods.length)) await backupSecureItem(KEY).catch(() => {});
+      cache = foods;
+      return foods;
+    })().finally(() => {
+      loading = null;
+    });
+  }
+  return loading;
 }
 
-async function save(foods: MyFood[]): Promise<void> {
-  cache = foods.slice(0, MAX);
-  listeners.forEach((l) => l(cache!));
-  await setSecureItem(KEY, JSON.stringify(cache));
+/* Changes run one at a time on the latest list; the screen updates after the write succeeds. */
+const serial = serialQueue();
+
+function mutate(change: (foods: MyFood[]) => MyFood[]): Promise<void> {
+  const task = async () => {
+    const next = change(await load()).slice(0, MAX);
+    await setSecureItem(KEY, JSON.stringify(next));
+    cache = next;
+    listeners.forEach((l) => l(next));
+  };
+  return serial(KEY, task);
 }
 
 export async function getMyFoods(): Promise<MyFood[]> {
   return load();
 }
 
-export async function saveMyFood(food: MyFood): Promise<void> {
-  await save(upsertMyFood(await load(), food));
+export function saveMyFood(food: MyFood): Promise<void> {
+  return mutate((foods) => upsertMyFood(foods, food));
 }
 
-export async function removeMyFood(id: string): Promise<void> {
-  await save((await load()).filter((f) => f.id !== id));
+export function removeMyFood(id: string): Promise<void> {
+  return mutate((foods) => foods.filter((f) => f.id !== id));
 }
 
 /** Mark foods as just used, so they sit at the top of the Recent list. */
 export async function touchMyFoods(ids: string[]): Promise<void> {
   if (!ids.length) return;
   const now = new Date().toISOString();
-  await save((await load()).map((f) => (ids.includes(f.id) ? { ...f, lastUsed: now } : f)));
+  await mutate((foods) => foods.map((f) => (ids.includes(f.id) ? { ...f, lastUsed: now } : f)));
 }
 
 export async function findMyFoodByBarcode(code: string): Promise<MyFood | undefined> {
@@ -54,7 +74,10 @@ export function useMyFoods(): MyFood[] {
   const [foods, setFoods] = useState<MyFood[]>(cache ?? []);
   useEffect(() => {
     let alive = true;
-    load().then((f) => alive && setFoods(f));
+    load().then(
+      (f) => alive && setFoods(f),
+      () => {}, // storage locked: opening again retries
+    );
     listeners.add(setFoods);
     return () => {
       alive = false;

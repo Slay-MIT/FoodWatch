@@ -1,5 +1,6 @@
 import * as ImagePicker from 'expo-image-picker';
 import { useEffect, useState } from 'react';
+import { describeError } from '../../../lib/errors';
 import { ActivityIndicator, Alert, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { newId } from '../../../lib/id';
 import { canRecognizeText, recognizeText } from '../../../lib/ml/runner';
@@ -67,6 +68,7 @@ export function CustomFoodForm({
   const [keep, setKeep] = useState(true);
   const [reading, setReading] = useState(false);
   const [note, setNote] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
     if (!visible) return;
@@ -142,7 +144,18 @@ export function CustomFoodForm({
   const macroKcal = kcalFromMacros(values);
   const valid = name.trim().length > 0 && amt > 0 && (toNum(vals.calories) > 0 || macroKcal > 0);
 
+  // One save at a time: a double tap on Add would otherwise add the food twice.
   const submit = async () => {
+    if (submitting) return;
+    setSubmitting(true);
+    try {
+      await doSubmit();
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const doSubmit = async () => {
     if (!valid) {
       Alert.alert('Add a name, an amount and at least the calories');
       return;
@@ -165,7 +178,12 @@ export function CustomFoodForm({
         from: start?.barcode || start?.food?.barcode ? 'barcode' : 'custom',
         lastUsed: new Date().toISOString(),
       };
-      await saveMyFood(saved);
+      try {
+        await saveMyFood(saved);
+      } catch (e) {
+        Alert.alert('Could not save this food', describeError(e));
+        return;
+      }
     }
     if (start?.barcode || start?.food?.barcode) item.source = { kind: 'manual', from: 'barcode' };
     onDone(editing ? null : item, saved);
@@ -179,7 +197,7 @@ export function CustomFoodForm({
         <ScreenHeader
           title={editing ? 'Edit food' : 'Custom food'}
           left={{ label: 'Cancel', onPress: onClose }}
-          right={{ label: editing ? 'Save' : 'Add', primary: true, onPress: submit, disabled: !valid }}
+          right={{ label: editing ? 'Save' : 'Add', primary: true, onPress: submit, disabled: !valid || submitting }}
         />
         <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
           <View>
@@ -277,7 +295,7 @@ export function CustomFoodForm({
             </View>
           )}
 
-          <Button title={editing ? 'Save changes' : 'Add to meal'} onPress={submit} disabled={!valid} />
+          <Button title={editing ? 'Save changes' : 'Add to meal'} onPress={submit} disabled={!valid || submitting} loading={submitting} />
         </ScrollView>
       </KeyboardAvoidingView>
     </Modal>

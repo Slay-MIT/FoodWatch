@@ -11,6 +11,7 @@ import { useTheme } from '../../components/theme';
 import { dayKey, dayLabel, longDate, shiftDay } from '../../lib/dates';
 import { grams, kcal } from '../../lib/format';
 import { dayNutrients, deleteEntry, entryNutrients, logAgain, useDayEntries } from '../../lib/logStore';
+import { describeError } from '../../lib/errors';
 import { useSettings } from '../../lib/settings';
 import { MEAL_LABELS, MEALS, type LogEntry } from '../../types/log';
 import { EmptyState, ScreenHeader, SkeletonCard } from '../../ui';
@@ -21,7 +22,11 @@ export default function TodayScreen() {
   // The calendar's "Open day" jumps here with ?date=YYYY-MM-DD.
   const params = useLocalSearchParams<{ date?: string }>();
   useEffect(() => {
-    if (params.date && /^\d{4}-\d{2}-\d{2}$/.test(params.date) && params.date <= dayKey()) setDate(params.date);
+    if (!params.date) return;
+    if (/^\d{4}-\d{2}-\d{2}$/.test(params.date) && params.date <= dayKey()) setDate(params.date);
+    // Clear it once used: otherwise opening the same day again from the calendar or
+    // trends doesn't change the param, the effect doesn't run, and Today stays put.
+    router.setParams({ date: undefined });
   }, [params.date]);
   // Left open overnight, the screen moves on to the new day instead of staying on
   // yesterday (only if it was showing today; a past day you picked stays put).
@@ -57,7 +62,15 @@ export default function TodayScreen() {
     return () => clearTimeout(timer);
   }, [scanner.loaded, scanner.noticeAnswered, scanner.phase]);
 
-  const openAdd = (source: 'camera' | 'library') => router.push({ pathname: '/add', params: { source, date } });
+  // A quick double tap would push the screen twice (two Log a meal sheets on top of each other).
+  const lastNav = useRef(0);
+  const go = (open: () => void) => {
+    const now = Date.now();
+    if (now - lastNav.current < 800) return;
+    lastNav.current = now;
+    open();
+  };
+  const openAdd = (source: 'camera' | 'library') => go(() => router.push({ pathname: '/add', params: { source, date } }));
 
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: t.bg }} edges={['top']}>
@@ -69,8 +82,8 @@ export default function TodayScreen() {
         // Places on the left, the day stepper as a pair on the right, so the arrows
         // aren't wedged between unrelated buttons.
         left={[
-          { icon: 'calendar-outline', onPress: () => router.push({ pathname: '/calendar', params: { date } }), accessibilityLabel: 'Open calendar' },
-          { icon: 'stats-chart-outline', onPress: () => router.push({ pathname: '/trends', params: { date } }), accessibilityLabel: 'Open trends' },
+          { icon: 'calendar-outline', onPress: () => go(() => router.push({ pathname: '/calendar', params: { date } })), accessibilityLabel: 'Open calendar' },
+          { icon: 'stats-chart-outline', onPress: () => go(() => router.push({ pathname: '/trends', params: { date } })), accessibilityLabel: 'Open trends' },
         ]}
         right={[
           { icon: 'chevron-back', onPress: () => setDate(shiftDay(date, -1)), accessibilityLabel: 'Previous day' },
@@ -121,7 +134,7 @@ export default function TodayScreen() {
 
       <View style={styles.fabRow}>
         <Pressable
-          onPress={() => router.push({ pathname: '/log-food', params: { date } })}
+          onPress={() => go(() => router.push({ pathname: '/log-food', params: { date } }))}
           style={[styles.fabSmall, { backgroundColor: t.card, borderColor: t.border }]}
           accessibilityLabel="Add food without a photo"
         >
@@ -149,8 +162,8 @@ function entryActions(entry: LogEntry) {
       if (choice === 'again') await logAgain(entry);
       else await deleteEntry(entry.date, entry.id);
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
-    } catch {
-      Alert.alert('Something went wrong', 'Please try again.');
+    } catch (e) {
+      Alert.alert(choice === 'again' ? 'Could not log it again' : 'Could not delete', describeError(e));
     }
   };
   Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});

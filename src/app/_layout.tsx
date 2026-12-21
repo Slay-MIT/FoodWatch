@@ -2,10 +2,11 @@ import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useMemo } from 'react';
-import { useColorScheme } from 'react-native';
+import { AppState, useColorScheme } from 'react-native';
 import { LockGate } from '../components/LockGate';
 import { dayKey } from '../lib/dates';
 import { preloadDay } from '../lib/logStore';
+import { releaseVlm } from '../lib/ml/runner';
 import { initAppLock } from '../lib/security/appLock';
 import { loadSettings, useSettings } from '../lib/settings';
 import { palettes } from '../ui/theme';
@@ -35,6 +36,14 @@ export default function RootLayout() {
     // up, so the first frame is the finished Today screen (no blank flash, no skeleton).
     // Hide the splash even if storage fails, so the app never hangs on it.
     Promise.allSettled([loadSettings(), initAppLock(), preloadDay(dayKey())]).finally(() => SplashScreen.hide());
+  }, []);
+
+  // Free the food model in the background; it is reloaded on the next photo.
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (s) => {
+      if (s === 'background') void releaseVlm();
+    });
+    return () => sub.remove();
   }, []);
 
   if (!loaded) return null; // native splash is still showing

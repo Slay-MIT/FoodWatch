@@ -9,6 +9,7 @@ import { KATORI_CREDIT } from '../../lib/ml/servings';
 import { setAppLockEnabled, useAppLock } from '../../lib/security/appLock';
 import { resetOnboarding, saveGoals, saveUsdaKey, useSettings } from '../../lib/settings';
 import { DEFAULT_GOALS, type Goals } from '../../types/log';
+import { describeError } from '../../lib/errors';
 
 const GOAL_FIELDS: { key: keyof Goals; label: string; unit: string }[] = [
   { key: 'calories', label: 'Calories', unit: 'kcal' },
@@ -55,7 +56,12 @@ export default function SettingsScreen() {
       const v = parseFloat(goals[f.key] ?? '');
       next[f.key] = v > 0 ? v : s.goals[f.key];
     }
-    await saveGoals(next);
+    try {
+      await saveGoals(next);
+    } catch (e) {
+      Alert.alert('Goals not saved', describeError(e));
+      return;
+    }
     setGoals(toText(next));
     flashGoals();
   };
@@ -127,7 +133,13 @@ function SecuritySection() {
   const t = useTheme();
   const lock = useAppLock();
   const toggle = async (on: boolean) => {
-    const ok = await setAppLockEnabled(on);
+    let ok: boolean;
+    try {
+      ok = await setAppLockEnabled(on);
+    } catch (e) {
+      Alert.alert(on ? 'App lock not turned on' : 'App lock not turned off', describeError(e));
+      return;
+    }
     if (!ok && on) Alert.alert('App lock not turned on', 'Set up Face ID or a passcode in iPhone Settings, then try again.');
   };
   return (

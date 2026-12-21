@@ -9,6 +9,7 @@ import { MealPicker } from '../components/MealPicker';
 import { TotalsLine } from '../components/TotalsLine';
 import { useTheme } from '../components/theme';
 import { dayKey, dayLabel } from '../lib/dates';
+import { describeError } from '../lib/errors';
 import { deleteEntry, itemNutrients, logAgain, updateEntry, useDayEntries } from '../lib/logStore';
 import type { LogEntry } from '../types/log';
 import { sumNutrients } from '../types/nutrition';
@@ -54,8 +55,8 @@ export default function EntryScreen() {
   const save = async () => {
     try {
       await updateEntry(draft);
-    } catch {
-      Alert.alert('Could not save', 'Please try again.');
+    } catch (e) {
+      Alert.alert('Could not save', describeError(e));
       return;
     }
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
@@ -67,8 +68,8 @@ export default function EntryScreen() {
   const again = async () => {
     try {
       await logAgain(original ?? draft);
-    } catch {
-      Alert.alert('Could not log it', 'Please try again.');
+    } catch (e) {
+      Alert.alert('Could not log it', describeError(e));
       return;
     }
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
@@ -82,7 +83,12 @@ export default function EntryScreen() {
         text: 'Delete',
         style: 'destructive',
         onPress: async () => {
-          await deleteEntry(draft.date, draft.id);
+          try {
+            await deleteEntry(draft.date, draft.id);
+          } catch (e) {
+            Alert.alert('Could not delete', describeError(e));
+            return;
+          }
           allowLeave();
           back();
         },
@@ -103,6 +109,7 @@ export default function EntryScreen() {
         <TextInput
           value={draft.title}
           onChangeText={(title) => setDraft({ ...draft, title })}
+          maxLength={200}
           style={[styles.title, { color: t.text }]}
           accessibilityLabel="Meal name"
         />

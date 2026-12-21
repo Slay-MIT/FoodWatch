@@ -9,8 +9,10 @@ import { MealPicker } from '../components/MealPicker';
 import { TotalsLine } from '../components/TotalsLine';
 import { useTheme } from '../components/theme';
 import { describeError } from '../lib/errors';
+import { cleanText } from '../lib/security/validate';
 import { dayKey, mealForTime } from '../lib/dates';
 import { addEntry, itemNutrients } from '../lib/logStore';
+import { stopVlm } from '../lib/ml/runner';
 import { analyzePlate, dishItem, recognizeMeal } from '../lib/recognize';
 import { getSettings, loadSettings } from '../lib/settings';
 import type { FoodItem, Meal } from '../types/log';
@@ -51,14 +53,19 @@ export default function AddMealScreen() {
   const started = useRef(false);
   const navigation = useNavigation();
 
-  async function pick(source: 'camera' | 'library') {
+  /**
+   * `closeOnCancel`: the automatic first launch closes Log a meal when the picker is
+   * cancelled. From a button on this screen (Retake, Take photo), cancelling just
+   * comes back here, so the meal or error on screen isn't thrown away.
+   */
+  async function pick(source: 'camera' | 'library', closeOnCancel = false) {
     const options: ImagePicker.ImagePickerOptions = { mediaTypes: ['images'], quality: 0.8, allowsEditing: false };
     let result: ImagePicker.ImagePickerResult;
     if (source === 'camera') {
       const perm = await ImagePicker.requestCameraPermissionsAsync();
       if (!perm.granted) {
         Alert.alert('Camera access needed', 'Allow camera access for FoodWatch in iPhone Settings, or choose a photo instead.');
-        router.back();
+        if (closeOnCancel) router.back();
         return;
       }
       setPhase((p) => (p.kind === 'picking' ? { kind: 'picking', launched: true } : p));
@@ -68,7 +75,7 @@ export default function AddMealScreen() {
       result = await ImagePicker.launchImageLibraryAsync(options);
     }
     if (result.canceled || !result.assets?.[0]) {
-      router.back();
+      if (closeOnCancel) router.back();
       return;
     }
     setPhotoUri(result.assets[0].uri);
@@ -109,7 +116,7 @@ export default function AddMealScreen() {
     const launch = () => {
       if (started.current) return;
       started.current = true;
-      void pick(params.source === 'library' ? 'library' : 'camera');
+      void pick(params.source === 'library' ? 'library' : 'camera', true);
     };
     const unsubscribe = navigation.addListener('transitionEnd' as never, (e: { data?: { closing?: boolean } }) => {
       if (!e.data?.closing) launch();
@@ -119,6 +126,8 @@ export default function AddMealScreen() {
     return () => {
       unsubscribe();
       clearTimeout(timer);
+      // Closed mid-analysis: stop the food model so the next photo doesn't wait on (or collide with) this one.
+      void stopVlm();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -183,7 +192,7 @@ export default function AddMealScreen() {
         date,
         time: new Date().toISOString(),
         meal,
-        title: title.trim() || items.map((i) => i.name).join(', '),
+        title: cleanText(title, 200) || items.map((i) => i.name).join(', ').slice(0, 200),
         photoUri: keptPhotoUri ?? photoUri,
         items,
       });
@@ -240,7 +249,7 @@ export default function AddMealScreen() {
 
         {phase.kind === 'review' ? (
           <>
-            <TextInput value={title} onChangeText={setTitle} style={[styles.title, { color: t.text }]} accessibilityLabel="Meal name" />
+            <TextInput value={title} onChangeText={setTitle} maxLength={200} style={[styles.title, { color: t.text }]} accessibilityLabel="Meal name" />
             <DishChips dishes={dishes} selected={title} onPick={pickDish} disabled={switching} />
             {notes ? <Text style={{ color: t.muted }}>{notes}</Text> : null}
             {mode === 'dish' && dish ? <PortionPicker dish={dish} item={items.length === 1 ? items[0] : undefined} onPick={pickSize} /> : null}

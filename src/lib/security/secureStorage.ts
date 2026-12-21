@@ -1,5 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { open, seal, SEALED_PREFIX } from './vault';
+import { open, seal, SEALED_PREFIX, VaultUnavailableError } from './vault';
 
 /**
  * Drop-in replacement for AsyncStorage get/set that encrypts values at rest.
@@ -15,10 +15,34 @@ async function decode(key: string, raw: string | null): Promise<string | null> {
   try {
     return await open(raw, key);
   } catch (e) {
-    // Tampered, or the keychain key is gone (e.g. restored onto a new phone).
-    console.warn(`Could not decrypt ${key}; ignoring it.`);
+    // Keychain locked or busy: the data is fine, so fail the read instead of
+    // returning "nothing", which the next save would write over.
+    if (e instanceof VaultUnavailableError) throw e;
+    // Tampered, or the keychain key is gone (e.g. restored onto a new phone, or the
+    // app signed by another Apple ID). Keep the original so it can still be recovered
+    // if the key comes back, then carry on as if it were empty.
+    console.warn(`Could not decrypt ${key}; kept a backup and ignoring it.`);
+    await backupRaw(key, raw).catch(() => {});
     return null;
   }
+}
+
+/** Where an unreadable or damaged value is kept before anything can overwrite it. */
+export const BACKUP_PREFIX = 'foodwatch.backup.';
+
+/** Keeps the first copy only, so a later bad value can't replace a good backup. */
+async function backupRaw(key: string, raw: string): Promise<void> {
+  const backupKey = BACKUP_PREFIX + key;
+  if ((await AsyncStorage.getItem(backupKey)) == null) await AsyncStorage.setItem(backupKey, raw);
+}
+
+/**
+ * Copies a stored value, exactly as it is on disk (still encrypted), to its backup key.
+ * Call it before saving over a value that didn't parse cleanly.
+ */
+export async function backupSecureItem(key: string): Promise<void> {
+  const raw = await AsyncStorage.getItem(key);
+  if (raw != null) await backupRaw(key, raw);
 }
 
 export async function getSecureItem(key: string): Promise<string | null> {
