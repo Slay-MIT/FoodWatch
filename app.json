@@ -69,6 +69,14 @@
           "enableOpenCLAndHexagon": false
         }
       ],
+      [
+        "@kingstinct/react-native-healthkit",
+        {
+          "NSHealthShareUsageDescription": "FoodWatch reads the calories you burn and your workouts so your daily calorie budget includes your activity.",
+          "NSHealthUpdateUsageDescription": false,
+          "background": false
+        }
+      ],
       "./plugins/withBundledModels"
     ],
     "experiments": {

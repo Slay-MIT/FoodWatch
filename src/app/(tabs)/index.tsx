@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ActionSheetIOS, Alert, AppState, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { DaySummary } from '../../components/DaySummary';
+import { activityText, useDayBudget, WorkoutsCard } from '../../features/health';
 import { DownloadNotice, loadScannerState, useScanner } from '../../features/scanner';
 import { useTheme } from '../../components/theme';
 import { QuickRelog } from '../../features/relog';
@@ -14,7 +15,6 @@ import { grams, kcal } from '../../lib/format';
 import { dayNutrients, deleteEntry, entryNutrients, useDayEntries } from '../../lib/logStore';
 import { logMealAgain } from '../../lib/logAgainUi';
 import { describeError } from '../../lib/errors';
-import { useSettings } from '../../lib/settings';
 import { MEAL_LABELS, MEALS, type LogEntry } from '../../types/log';
 import { EmptyState, ScreenHeader, SkeletonCard } from '../../ui';
 
@@ -45,7 +45,9 @@ export default function TodayScreen() {
     return () => sub.remove();
   }, []);
   const entries = useDayEntries(date);
-  const { goals } = useSettings();
+  // The calorie goal here is the day's budget, with any Apple Health adjustment already in it.
+  const { goals, budget, reading, health } = useDayBudget(date);
+  const activityNote = activityText(health, reading, budget);
   const totals = dayNutrients(entries ?? []);
   const isToday = date === dayKey();
 
@@ -94,7 +96,9 @@ export default function TodayScreen() {
       />
 
       <ScrollView contentContainerStyle={styles.content}>
-        <DaySummary totals={totals} goals={goals} />
+        <DaySummary totals={totals} goals={goals} activityNote={activityNote} />
+
+        {reading ? <WorkoutsCard workouts={reading.workouts} /> : null}
 
         {isToday ? <QuickRelog date={date} meal={mealForTime()} undo /> : null}
 

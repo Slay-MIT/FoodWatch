@@ -5,6 +5,7 @@ import { useEffect, useMemo } from 'react';
 import { AppState, useColorScheme } from 'react-native';
 import { LockGate } from '../components/LockGate';
 import { dayKey } from '../lib/dates';
+import { loadHealth } from '../features/health';
 import { preloadDay } from '../lib/logStore';
 import { releaseVlm } from '../lib/ml/runner';
 import { removeSecureItem } from '../lib/security/secureStorage';
@@ -40,7 +41,11 @@ export default function RootLayout() {
     // Read settings, the app-lock choice and today's log together while the splash is
     // up, so the first frame is the finished Today screen (no blank flash, no skeleton).
     // Hide the splash even if storage fails, so the app never hangs on it.
-    Promise.allSettled([loadSettings(), initAppLock(), preloadDay(dayKey())]).finally(() => SplashScreen.hide());
+    Promise.allSettled([loadSettings(), initAppLock(), preloadDay(dayKey())]).finally(() => {
+      SplashScreen.hide();
+      // Not part of the splash wait: Health data is extra and must never hold up the app.
+      void loadHealth();
+    });
     // Index the built-in USDA food table once the first screen is up, so the first
     // food search or photo doesn't pause for it.
     const timer = setTimeout(() => {
