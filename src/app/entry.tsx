@@ -10,7 +10,8 @@ import { TotalsLine } from '../components/TotalsLine';
 import { useTheme } from '../components/theme';
 import { dayKey, dayLabel } from '../lib/dates';
 import { describeError } from '../lib/errors';
-import { deleteEntry, itemNutrients, logAgain, updateEntry, useDayEntries } from '../lib/logStore';
+import { deleteEntry, itemNutrients, updateEntry, useDayEntries } from '../lib/logStore';
+import { logMealAgain } from '../lib/logAgainUi';
 import type { LogEntry } from '../types/log';
 import { sumNutrients } from '../types/nutrition';
 import { Button, ScreenHeader } from '../ui';
@@ -65,16 +66,8 @@ export default function EntryScreen() {
   };
 
   const isToday = draft.date === dayKey();
-  const again = async () => {
-    try {
-      await logAgain(original ?? draft);
-    } catch (e) {
-      Alert.alert('Could not log it', describeError(e));
-      return;
-    }
-    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
-    Alert.alert(isToday ? 'Logged again' : 'Added to today', `${draft.title} is in today's log.`);
-  };
+  const again = () =>
+    logMealAgain(original ?? draft, () => Alert.alert(isToday ? 'Logged again' : 'Added to today', `${draft.title} is in today's log.`));
 
   const remove = () =>
     Alert.alert('Delete this meal?', 'It will be removed from your log.', [

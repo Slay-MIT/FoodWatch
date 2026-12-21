@@ -35,46 +35,82 @@ export function parseNutritionLabel(text: string): LabelParse | null {
     .filter(Boolean);
   const all = lines.join('\n');
 
-  const per100Idx = all.search(/(per|\/)\s*100\s*(g|ml)/);
-  const servingIdx = all.search(/per\s+serv|serving\s+size|per\s+portion/);
-  const hasPer100 = per100Idx >= 0;
-  // With both columns, the one whose header comes first is usually the first number on each row.
-  const column = hasPer100 && servingIdx >= 0 && servingIdx < per100Idx ? 1 : 0;
+  // Column order comes from the table's own headings only. "Serving size 30 g" is metadata,
+  // not a column heading, so it must not count as one.
+  const headers: { kind: 'per100' | 'serving'; idx: number }[] = [];
+  for (const m of all.matchAll(/(?:per|\/)\s*100\s*(?:g|ml)\b/g)) headers.push({ kind: 'per100', idx: m.index ?? 0 });
+  for (const m of all.matchAll(/per\s+(?:serv(?:ing)?|portion)\b|per\s+(?!100(?!\d))\d+(?:[.,]\d+)?\s*(?:g|ml)\b/g)) headers.push({ kind: 'serving', idx: m.index ?? 0 });
+  headers.sort((x, y) => x.idx - y.idx);
+  const kinds = headers.map((h) => h.kind).filter((k, i, a) => i === 0 || k !== a[i - 1]);
+  const hasPer100 = kinds.includes('per100');
+  const twoCol = hasPer100 && kinds.includes('serving');
+  // Headings must alternate (per 100 g, per serving, [repeat]); anything else is ambiguous.
+  if (twoCol && (kinds.length % 2 !== 0 || kinds.some((k, i) => k !== kinds[i % 2]))) return null;
+  const column = twoCol && kinds[0] === 'serving' ? 1 : 0;
 
   const servingMatch = all.match(/serving\s+size[^\d]*(\d+(?:[.,]\d+)?)\s*(g|ml)\b/) ?? all.match(/\((\d+(?:[.,]\d+)?)\s*(g|ml)\)/);
-  const servingGrams = servingMatch ? toNum(servingMatch[1]) : undefined;
+  const perNMatch = all.match(/per\s+(?!100(?!\d))(\d+(?:[.,]\d+)?)\s*(g|ml)\b/);
+  const servingGrams = servingMatch ? toNum(servingMatch[1]) : perNMatch ? toNum(perNMatch[1]) : undefined;
 
   const pick = (line: string | undefined, afterKeyword: RegExp): number | undefined => {
     if (!line) return undefined;
     const m = line.match(afterKeyword);
     const rest = m ? line.slice((m.index ?? 0) + m[0].length) : line;
     const nums = lineNumbers(rest);
-    return nums[hasPer100 ? column : 0] ?? nums[0];
+    // With two columns a missing number can't be guessed from the other column.
+    return twoCol ? (nums.length >= 2 ? nums[column] : undefined) : nums[0];
   };
 
-  // Energy: prefer a number next to "kcal"; otherwise a "calories" row.
+  // Energy: unit-aware extraction, with the unit either after ("125 kcal") or before ("kJ 1674 502")
+  // the numbers. "523 kJ / 125 kcal" is one value in two units, not two columns, and kJ is never
+  // read as kcal. The row's value count must match the table structure, otherwise reject.
   let calories: number | undefined;
-  const kcalLine = findLine(lines, /kcal/);
-  if (kcalLine) {
-    const kcals = [...kcalLine.matchAll(/(\d+(?:[.,]\d+)?)\s*kcal/g)].map((m) => toNum(m[1]));
-    const before = [...kcalLine.matchAll(/kcal\s*(\d+(?:[.,]\d+)?)/g)].map((m) => toNum(m[1]));
-    const list = kcals.length ? kcals : before;
-    calories = list[hasPer100 ? column : 0] ?? list[0];
+  let energyAmbiguous = false;
+  const energyLine = lines.find((l) => /energy|calories|kcal|\bkj\b/.test(l) && !/from fat/.test(l) && /\d/.test(l));
+  if (energyLine) {
+    const vals: Record<'kcal' | 'kj', number[]> = { kcal: [], kj: [] };
+    const suffix = [...energyLine.matchAll(/(\d+(?:[.,]\d+)?)\s*(kcal|kj)\b/g)];
+    if (suffix.length) {
+      for (const m of suffix) vals[m[2] as 'kcal' | 'kj'].push(toNum(m[1]));
+    } else {
+      // Unit first: its numbers run until the next unit word.
+      const marks = [...energyLine.matchAll(/\b(kcal|kj)\b/g)];
+      marks.forEach((m, i) => {
+        const end = i + 1 < marks.length ? marks[i + 1].index : energyLine.length;
+        vals[m[1] as 'kcal' | 'kj'].push(...lineNumbers(energyLine.slice((m.index ?? 0) + m[0].length, end)));
+      });
+      if (!marks.length) {
+        // No unit printed ("Calories 230", "Energy 250"): assumed kcal, as before.
+        const k = energyLine.search(/calories|energy/);
+        vals.kcal = lineNumbers(k >= 0 ? energyLine.slice(k) : energyLine);
+      }
+    }
+    const useKcal = vals.kcal.length > 0;
+    const list = useKcal ? vals.kcal : vals.kj;
+    if (twoCol ? list.length < 2 : list.length > 1) energyAmbiguous = true;
+    else if (list.length) {
+      const v = list[twoCol ? column : 0];
+      calories = useKcal ? v : v / 4.184;
+    }
   }
-  // Energy printed only in kJ (common outside the US): convert, never read kJ as kcal.
-  if (calories === undefined) {
-    const kjLine = findLine(lines, /\d\s*kj\b/);
-    const kjs = kjLine ? [...kjLine.matchAll(/(\d+(?:[.,]\d+)?)\s*kj\b/g)].map((m) => toNum(m[1])) : [];
-    const kj = kjs[hasPer100 ? column : 0] ?? kjs[0];
-    if (kj !== undefined) calories = kj / 4.184;
-  }
-  if (calories === undefined) calories = pick(findLine(lines, /calories|energy/, /from fat/), /calories|energy/);
 
   const protein = pick(findLine(lines, /protein/), /protein/);
   const carbs = pick(findLine(lines, /carbohydrate|carbs/), /(total\s+)?carbohydrates?|carbs/);
   const fat = pick(findLine(lines, /\bfat\b/, /saturated|trans|mono|poly|from fat/), /(total\s+)?fat/);
   const fiber = pick(findLine(lines, /fib(re|er)/), /(dietary\s+)?fib(re|er)/) ?? 0;
 
+  // Without a recognisable pair of headings, any macro row holding more than one number means a
+  // second column we can't place; one lost OCR value elsewhere must not hide that.
+  if (!twoCol) {
+    const multi = [/protein/, /carbohydrate|carbs/, /\bfat\b/].some((re, i) => {
+      const l = findLine(lines, re, i === 2 ? /saturated|trans|mono|poly|from fat/ : undefined);
+      const m = l?.match(re);
+      return l !== undefined && lineNumbers(l.slice((m?.index ?? 0) + (m?.[0].length ?? 0))).length >= 2;
+    });
+    if (multi) return null;
+  }
+
+  if (energyAmbiguous) return null;
   if (calories === undefined || protein === undefined || carbs === undefined || fat === undefined) return null;
 
   let factor = 1;

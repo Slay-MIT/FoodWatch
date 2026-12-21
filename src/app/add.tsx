@@ -11,8 +11,11 @@ import { useTheme } from '../components/theme';
 import { describeError } from '../lib/errors';
 import { cleanText } from '../lib/security/validate';
 import { dayKey, mealForTime } from '../lib/dates';
-import { addEntry, itemNutrients } from '../lib/logStore';
-import { canSave, MEAL_KEPT, planDishSwitch, planPlateResult, RequestGate, SaveGuard, type Draft } from '../lib/mealDraft';
+import { itemNutrients } from '../lib/logStore';
+import { useDraftSaver } from '../lib/useDraftSaver';
+import { checkDraft, confirmLeave, runDraftSave } from '../lib/draftUi';
+import { DraftLockBanner } from '../components/DraftLockBanner';
+import { canSave, MEAL_KEPT, planDishSwitch, planPlateResult, RequestGate, type Draft } from '../lib/mealDraft';
 import { stopVlm } from '../lib/ml/runner';
 import { analyzePlate, dishItem, recognizeMeal } from '../lib/recognize';
 import type { FoodItem, Meal } from '../types/log';
@@ -56,7 +59,9 @@ export default function AddMealScreen() {
   const [primaryId, setPrimaryId] = useState<string>();
   const [switching, setSwitching] = useState(false);
   const [meal, setMeal] = useState<Meal>(mealForTime());
-  const [saving, setSaving] = useState(false);
+  const saver = useDraftSaver(date);
+  const saving = saver.state() === 'saving';
+  const locked = saver.state() === 'locked';
   const started = useRef(false);
   // The title and items as recognition last produced them: anything different is the person's correction.
   const baseline = useRef<Draft>({ title: '', items: [] });
@@ -65,8 +70,6 @@ export default function AddMealScreen() {
   live.current = { title, items };
   // Bumped when a plate request starts and when the screen closes; an older request is ignored.
   const plateRequest = useRef(new RequestGate());
-  // Set the moment Save is pressed (state would lag a rapid second press); blocks everything that could change the draft.
-  const saveGuard = useRef(new SaveGuard());
   const navigation = useNavigation();
 
   /**
@@ -99,7 +102,7 @@ export default function AddMealScreen() {
   }
 
   async function analyze(uri: string) {
-    if (saveGuard.current.isHeld()) return;
+    if (saver.state() !== 'editing') return;
     setPhase({ kind: 'working', stage: 'analyzing' });
     try {
       const r = await recognizeMeal({
@@ -157,7 +160,7 @@ export default function AddMealScreen() {
    * plate detection (no single main dish) it replaces the foods, asking first if they were edited.
    */
   function pickDish(d: DishGuess) {
-    if (saveGuard.current.isHeld()) return;
+    if (saver.state() !== 'editing') return;
     const decision = planDishSwitch(live.current, baseline.current, primaryId, d.name, () =>
       servingFor(d.label ?? d.name) ? dishItem(d, 'medium') : null,
     );
@@ -199,7 +202,7 @@ export default function AddMealScreen() {
 
   /** "Multiple foods on this plate": ask the VLM for every food and its grams. */
   async function analyzeAsPlate() {
-    if (!photoUri || saveGuard.current.isHeld()) return;
+    if (!photoUri || saver.state() !== 'editing') return;
     const gate = plateRequest.current;
     const request = gate.start();
     setSwitching(true); // the meal stays on screen (and editable) while the model works
@@ -230,7 +233,7 @@ export default function AddMealScreen() {
   /** Foods with no nutrition found (an estimate of 0 kcal; a real 0 like water comes from USDA): never save those silently. */
   const missing = items.filter((i) => i.source.kind === 'ai' && i.per100g.calories <= 0 && i.grams > 0);
 
-  const canSaveNow = canSave({ saving, analyzing: switching, itemCount: items.length });
+  const canSaveNow = canSave({ saving, analyzing: switching, itemCount: items.length }) && !locked;
 
   function save() {
     if (!canSaveNow) return;
@@ -245,26 +248,17 @@ export default function AddMealScreen() {
     );
   }
 
+  // The Submission (id, date, time) is made on the first Save press and reused by every retry.
+  const build = () => ({
+    meal,
+    title: cleanText(title, 200) || items.map((i) => i.name).join(', ').slice(0, 200),
+    photoUri: keptPhotoUri ?? photoUri,
+    items,
+  });
   async function doSave() {
-    if (!saveGuard.current.tryBegin()) return; // a save is already running
     plateRequest.current.invalidate(); // an analysis still running must not change the meal being saved
     setSwitching(false);
-    setSaving(true);
-    try {
-      await addEntry({
-        date,
-        time: new Date().toISOString(),
-        meal,
-        title: cleanText(title, 200) || items.map((i) => i.name).join(', ').slice(0, 200),
-        photoUri: keptPhotoUri ?? photoUri,
-        items,
-      });
-      router.back();
-    } catch (e) {
-      saveGuard.current.end(); // the draft is untouched: let the person fix it and try again
-      Alert.alert('Could not save', describeError(e));
-      setSaving(false);
-    }
+    await runDraftSave(saver, build);
   }
 
   const totals = sumNutrients(items.map(itemNutrients));
@@ -273,11 +267,13 @@ export default function AddMealScreen() {
     <SafeAreaView style={{ flex: 1, backgroundColor: t.bg }} edges={['top']}>
       <ScreenHeader
         title="Log a meal"
-        left={{ label: 'Cancel', onPress: () => router.back() }}
+        left={{ label: 'Cancel', onPress: () => confirmLeave(saver, phase.kind === 'review' && items.length > 0) }}
         right={phase.kind === 'review' ? { label: 'Save', primary: true, onPress: save, disabled: !canSaveNow } : undefined}
       />
       <KeyboardAvoidingView behavior="padding" style={{ flex: 1 }}>
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+        {locked ? <DraftLockBanner onCheck={() => void checkDraft(saver, build)} onDiscard={() => confirmLeave(saver, true)} /> : null}
+        <View pointerEvents={locked ? 'none' : 'auto'} style={locked ? { opacity: 0.5 } : undefined}>
         {photoUri ? <Image source={{ uri: photoUri }} style={styles.photo} contentFit="cover" /> : null}
 
         {phase.kind === 'picking' && !phase.launched ? <ActivityIndicator style={{ marginTop: 40 }} /> : null}
@@ -338,6 +334,7 @@ export default function AddMealScreen() {
             <Button title="Save to log" onPress={save} loading={saving} disabled={!canSaveNow} />
           </View>
         ) : null}
+        </View>
       </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>
