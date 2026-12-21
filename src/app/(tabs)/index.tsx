@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ActionSheetIOS, Alert, AppState, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { DaySummary } from '../../components/DaySummary';
+import { activityBonus, useHealthDay, WorkoutsCard } from '../../features/health';
 import { DownloadNotice, loadScannerState, useScanner } from '../../features/scanner';
 import { useTheme } from '../../components/theme';
 import { dayKey, dayLabel, longDate, shiftDay } from '../../lib/dates';
@@ -43,7 +44,9 @@ export default function TodayScreen() {
     return () => sub.remove();
   }, []);
   const entries = useDayEntries(date);
-  const { goals } = useSettings();
+  const { goals, profile } = useSettings();
+  const health = useHealthDay(date);
+  const activity = health ? { activeKcal: health.activeKcal, bonus: activityBonus(health.activeKcal, profile) } : undefined;
   const totals = dayNutrients(entries ?? []);
   const isToday = date === dayKey();
 
@@ -92,7 +95,9 @@ export default function TodayScreen() {
       />
 
       <ScrollView contentContainerStyle={styles.content}>
-        <DaySummary totals={totals} goals={goals} />
+        <DaySummary totals={totals} goals={goals} activity={activity} />
+
+        {health ? <WorkoutsCard workouts={health.workouts} /> : null}
 
         {MEALS.map((meal) => {
           const list = (entries ?? []).filter((e) => e.meal === meal);

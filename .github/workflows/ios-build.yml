@@ -138,6 +138,23 @@ jobs:
             CODE_SIGN_IDENTITY="" \
             build | xcbeautify
 
+      # CODE_SIGNING_ALLOWED=NO above also skips embedding the entitlements (the app's
+      # Apple Health permission), and Sideloadly/SideStore copy entitlements from the
+      # app's own signature when they re-sign it. So sign ad hoc ("-", no Apple account
+      # or certificate needed) with the entitlements file that prebuild wrote: nested
+      # frameworks first, then the app itself with its entitlements.
+      - name: Embed entitlements (ad-hoc signature)
+        run: |
+          set -euo pipefail
+          APP=build/Build/Products/Release-iphoneos/FoodWatch.app
+          ENT=ios/FoodWatch/FoodWatch.entitlements
+          cat "$ENT"
+          codesign --force --deep --sign - "$APP"
+          codesign --force --sign - --entitlements "$ENT" --generate-entitlement-der "$APP"
+          codesign -d --entitlements - --xml "$APP" > embedded.xml
+          cat embedded.xml
+          grep -q 'com.apple.developer.healthkit' embedded.xml || { echo "HealthKit entitlement missing from the app signature"; exit 1; }
+
       # An .ipa is just the .app inside a Payload folder, zipped.
       - name: Package .ipa
         run: |

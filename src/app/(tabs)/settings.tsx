@@ -4,6 +4,7 @@ import { Alert, KeyboardAvoidingView, Linking, Pressable, ScrollView, StyleSheet
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useTheme } from '../../components/theme';
 import { Button, Card, ScreenHeader, SectionHeader, Switch } from '../../ui';
+import { HealthSettings } from '../../features/health';
 import { onDeviceAvailable } from '../../lib/ml/runner';
 import { KATORI_CREDIT } from '../../lib/ml/servings';
 import { setAppLockEnabled, useAppLock } from '../../lib/security/appLock';
@@ -93,6 +94,8 @@ export default function SettingsScreen() {
           <Button title={goalsSaved ? 'Saved' : 'Save goals'} icon={goalsSaved ? 'checkmark' : undefined} onPress={saveGoalValues} style={styles.save} />
           <Button title="Work out my goals again" icon="refresh-outline" variant="secondary" onPress={redoSetup} />
         </Section>
+
+        <HealthSettings />
 
         <Section title="About & credits">
           <Text style={{ color: t.muted }}>
