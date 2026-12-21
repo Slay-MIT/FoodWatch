@@ -36,8 +36,8 @@ export function useRemainingToday(): NutritionFacts | null {
   return useMemo(() => (entries && goals.calories ? remainingFrom(goals, dayNutrients(entries)) : null), [entries, goals]);
 }
 
-export async function logSuggestedMeal(name: string, facts: NutritionFacts, meal: MealType): Promise<{ id: string }> {
-  const saved = await logMeal(name, facts, meal);
+export async function logSuggestedMeal(name: string, facts: NutritionFacts, meal: MealType, id?: string): Promise<{ id: string }> {
+  const saved = await logMeal(name, facts, meal, undefined, id);
   return { id: saved.id };
 }
 

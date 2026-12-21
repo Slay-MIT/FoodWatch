@@ -9,12 +9,12 @@ import { usePantryStyles } from './theme';
 export function SuggestionCard({
   suggestion,
   onLog,
-  awaitingPantry,
+  awaiting,
 }: {
   suggestion: MealSuggestion;
   onLog?: (sg: MealSuggestion, usedPantry: boolean) => Promise<LogOutcome>;
   /** Meal is saved but its pantry update is pending; recovery actions live above the list. */
-  awaitingPantry?: boolean;
+  awaiting?: 'save' | 'pantry';
 }) {
   const { colors, s } = usePantryStyles();
   const [open, setOpen] = useState(false);
@@ -80,18 +80,20 @@ export function SuggestionCard({
           ))}
           {!almost && onLog && (
             <View style={{ marginTop: 12 }}>
-              {logged || awaitingPantry ? (
-                <View style={[s.button, { backgroundColor: awaitingPantry ? colors.card : colors.highlightSoft }]}>
-                  <Text style={[s.buttonText, { color: awaitingPantry ? colors.warn : colors.highlightInk }]}>
-                    {awaitingPantry
-                      ? 'Meal saved. Pantry could not be updated.'
+              {logged || awaiting ? (
+                <View style={[s.button, { backgroundColor: awaiting ? colors.card : colors.highlightSoft }]}>
+                  <Text style={[s.buttonText, { color: awaiting ? colors.warn : colors.highlightInk }]}>
+                    {awaiting
+                      ? awaiting === 'save'
+                        ? 'Could not confirm the meal was saved.'
+                        : 'Meal saved. Pantry could not be updated.'
                       : logged === 'pantry'
                         ? 'Meal logged and pantry updated.'
                         : logged === 'saved'
                           ? 'Meal logged.'
                           : 'Logged. Pantry unchanged'}
                   </Text>
-                  {!awaitingPantry && (
+                  {!awaiting && (
                     <Pressable accessibilityRole="button" onPress={() => setLogged(null)} style={{ marginTop: 6 }}>
                       <Text style={{ color: colors.accent, fontSize: 13 }}>Log again</Text>
                     </Pressable>

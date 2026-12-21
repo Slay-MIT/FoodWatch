@@ -6,7 +6,7 @@ import { dayKey, mealForTime } from './dates';
 import { newId } from './id';
 import { relocatePhotoUri } from './photoPath';
 import { serialQueue } from './serialQueue';
-import { writeConfirmed } from './ambiguousWrite';
+import { Reconciler, UncertainWriteError, writeConfirmed } from './ambiguousWrite';
 import { backupSecureItem, getSecureItem, getSecureItems, setSecureItem } from './security/secureStorage';
 import { parseDayChecked } from './security/validate';
 
@@ -18,6 +18,10 @@ import { parseDayChecked } from './security/validate';
 const PREFIX = 'foodwatch.log.';
 
 const days = new Map<string, LogEntry[]>();
+/** Exact stored text each loaded day was read as / last written as (null: nothing stored). */
+const storedRaw = new Map<string, string | null>();
+/** Days whose last write has an unknown result: not mutated from cache until re-read. */
+const uncertain = new Reconciler();
 const listeners = new Set<() => void>();
 
 function emit() {
@@ -71,7 +75,10 @@ async function flush() {
     // Days are published only after that, so no write can start first.
     await Promise.all(batch.map((d, i) => (parsed[i].damaged ? backupSecureItem(PREFIX + d).catch(() => {}) : undefined)));
     batch.forEach((d, i) => {
-      if (!days.has(d)) days.set(d, parsed[i].entries);
+      if (!days.has(d)) {
+        days.set(d, parsed[i].entries);
+        storedRaw.set(d, raws[i]);
+      }
     });
     emit();
     waits.forEach(([d, w]) => w.resolve(days.get(d)!));
@@ -130,9 +137,29 @@ export function preloadDay(date: string): Promise<void> {
  */
 const serial = serialQueue();
 
+/**
+ * If a previous write to this day ended with an unknown result, re-read the day from
+ * storage and rebuild the cache before anything else touches it. Rejects while storage
+ * can't be read, so a stale cache is never written back over data that did land.
+ * Other days are unaffected.
+ */
+async function reconcileDay(date: string) {
+  const rec = await uncertain.reconcile(PREFIX + date, () => getSecureItem(PREFIX + date));
+  if (!rec) return;
+  days.set(date, parseStored(date, rec.raw).entries);
+  storedRaw.set(date, rec.raw);
+  emit();
+}
+
 async function commit(date: string, next: LogEntry[]) {
   const json = JSON.stringify(next);
-  await writeConfirmed(() => setSecureItem(PREFIX + date, json), () => getSecureItem(PREFIX + date), json);
+  try {
+    await writeConfirmed(() => setSecureItem(PREFIX + date, json), () => getSecureItem(PREFIX + date), json);
+  } catch (e) {
+    if (e instanceof UncertainWriteError) uncertain.mark(PREFIX + date, { before: storedRaw.get(date) ?? null, after: json });
+    throw e;
+  }
+  storedRaw.set(date, json);
   days.set(date, next);
   emit();
 }
@@ -158,15 +185,23 @@ function deletePhoto(uri: string | undefined) {
   } catch {}
 }
 
-export function addEntry(entry: Omit<LogEntry, 'id'>): Promise<LogEntry> {
+/**
+ * Pass `id` to make a save safe to repeat: if an entry with that id is already stored
+ * (e.g. an earlier save whose result was unknown did land), it is returned, not added again.
+ */
+export function addEntry(entry: Omit<LogEntry, 'id'> & { id?: string }): Promise<LogEntry> {
   return serial(entry.date, async () => {
+    await reconcileDay(entry.date);
     const list = await loadDay(entry.date);
+    const existing = entry.id ? list.find((e) => e.id === entry.id) : undefined;
+    if (existing) return existing;
     const photoUri = keepPhoto(entry.photoUri);
-    const saved: LogEntry = { ...entry, id: newId(), photoUri };
+    const saved: LogEntry = { ...entry, id: entry.id ?? newId(), photoUri };
     try {
       await commit(entry.date, [...list, saved].sort((a, b) => a.time.localeCompare(b.time)));
     } catch (e) {
-      if (photoUri !== entry.photoUri) deletePhoto(photoUri); // the copy made for this save
+      // After an unknown result the photo may be referenced by data that did land: keep it.
+      if (photoUri !== entry.photoUri && !(e instanceof UncertainWriteError)) deletePhoto(photoUri);
       throw e;
     }
     return saved;
@@ -175,6 +210,7 @@ export function addEntry(entry: Omit<LogEntry, 'id'>): Promise<LogEntry> {
 
 export function updateEntry(entry: LogEntry): Promise<void> {
   return serial(entry.date, async () => {
+    await reconcileDay(entry.date);
     const list = await loadDay(entry.date);
     await commit(entry.date, list.map((e) => (e.id === entry.id ? entry : e)));
   });
@@ -182,6 +218,7 @@ export function updateEntry(entry: LogEntry): Promise<void> {
 
 export function deleteEntry(date: string, id: string): Promise<void> {
   return serial(date, async () => {
+    await reconcileDay(date);
     const list = await loadDay(date);
     const victim = list.find((e) => e.id === id);
     await commit(date, list.filter((e) => e.id !== id));
@@ -257,8 +294,10 @@ export async function logMeal(
   facts: NutritionFacts & Partial<Nutrients>,
   meal: Meal = mealForTime(),
   date: string = dayKey(),
+  id?: string,
 ): Promise<LogEntry> {
   return addEntry({
+    id,
     date,
     time: new Date().toISOString(),
     meal,

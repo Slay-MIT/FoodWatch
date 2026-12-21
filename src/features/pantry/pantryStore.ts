@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { serialQueue } from '../../lib/serialQueue';
 import { backupSecureItem, getSecureItem, setSecureItem } from '../../lib/security/secureStorage';
 import { listLosesItems, parsePantry } from '../../lib/security/validate';
-import { writeConfirmed } from '../../lib/ambiguousWrite';
+import { Reconciler, UncertainWriteError, writeConfirmed } from '../../lib/ambiguousWrite';
 import { applyConsumption } from './consume';
 import type { CatalogFood } from './foodCatalog';
 import type { PantryItem } from './types';
@@ -10,6 +10,9 @@ import type { PantryItem } from './types';
 const KEY = 'foodwatch.pantry.v1';
 
 let cache: PantryItem[] | null = null;
+/** The exact stored text the cache was built from or last written as (null: nothing stored). */
+let cacheRaw: string | null = null;
+const uncertain = new Reconciler();
 const listeners = new Set<(items: PantryItem[]) => void>();
 
 let loading: Promise<PantryItem[]> | null = null;
@@ -23,6 +26,7 @@ function load(): Promise<PantryItem[]> {
       // Keep the stored original before a save can replace it with fewer items.
       if (raw && listLosesItems(raw, items.length)) await backupSecureItem(KEY).catch(() => {});
       cache = items;
+      cacheRaw = raw;
       return items;
     })().finally(() => {
       loading = null;
@@ -37,12 +41,37 @@ function load(): Promise<PantryItem[]> {
  */
 const serial = serialQueue();
 
-function mutate<T>(change: (items: PantryItem[]) => { next: PantryItem[]; result: T }): Promise<T> {
+/**
+ * `opId` names an operation that must not be applied twice (e.g. a meal's deduction). If
+ * a write for it was left uncertain, the next change first re-reads storage and, when the
+ * original landed (or can't be told apart from other changes), skips it instead of repeating it.
+ */
+function mutate<T>(
+  change: (items: PantryItem[]) => { next: PantryItem[]; result: T },
+  opId?: string,
+): Promise<T> {
   const task = async () => {
-    const { next, result } = change(await load());
+    // An unconfirmed write may have landed: rebuild from storage before changing anything.
+    const rec = await uncertain.reconcile(KEY, () => getSecureItem(KEY));
+    if (rec) {
+      cache = rec.raw ? (parsePantry(rec.raw) as PantryItem[]) : [];
+      cacheRaw = rec.raw;
+      listeners.forEach((l) => l(cache!));
+    }
+    const items = await load();
+    const { next, result } = change(items);
+    const prior = opId ? uncertain.outcomeOf(opId) : undefined;
+    if (prior === 'landed' || prior === 'unknown') return result; // already applied: never repeat
     const json = JSON.stringify(next);
-    await writeConfirmed(() => setSecureItem(KEY, json), () => getSecureItem(KEY), json);
+    try {
+      await writeConfirmed(() => setSecureItem(KEY, json), () => getSecureItem(KEY), json);
+    } catch (e) {
+      if (e instanceof UncertainWriteError) uncertain.mark(KEY, { before: cacheRaw, after: json, opId });
+      throw e;
+    }
+    if (opId) uncertain.forget(opId);
     cache = next;
+    cacheRaw = json;
     listeners.forEach((l) => l(next));
     return result;
   };
@@ -79,8 +108,8 @@ export function removePantryItem(id: string): Promise<void> {
 }
 
 /** Take what a meal used out of the pantry. Items that run out are removed. One write covers every ingredient. */
-export function consumeFromPantry(used: { itemId: string; grams: number }[]): Promise<void> {
-  return mutate((items) => ({ next: applyConsumption(items, used), result: undefined }));
+export function consumeFromPantry(used: { itemId: string; grams: number }[], opId?: string): Promise<void> {
+  return mutate((items) => ({ next: applyConsumption(items, used), result: undefined }), opId);
 }
 
 export function itemFromCatalog(food: CatalogFood, quantity: number, expiresOn?: string): Omit<PantryItem, 'id'> {

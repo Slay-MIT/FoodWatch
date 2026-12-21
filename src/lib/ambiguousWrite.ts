@@ -1,10 +1,23 @@
 /**
- * Run a storage write whose failure may be ambiguous (the data landed, then the call threw).
- * On failure, read the stored value back: if it is exactly what we meant to write, the write
- * succeeded and we carry on; otherwise (or if the read-back also fails) the original error
- * is raised, and callers keep their in-memory state unchanged so a retry starts from the
- * last confirmed state instead of repeating a change that may already be stored.
+ * Storage writes can fail in two very different ways: the data was NOT stored (safe to
+ * try again), or it WAS stored but the call still threw (trying again would repeat it).
+ * `writeConfirmed` tells them apart by reading the key back:
+ *
+ *   write ok                                  -> resolves (confirmed success)
+ *   write threw, read-back equals `expected`  -> resolves (confirmed success)
+ *   write threw, read-back differs            -> rethrows the write error (confirmed failure)
+ *   write threw, read-back also threw         -> throws UncertainWriteError (unknown)
+ *
+ * On UncertainWriteError the caller must stop trusting its cached copy of that record
+ * until `Reconciler.reconcile` has re-read storage; see below.
  */
+export class UncertainWriteError extends Error {
+  constructor(public readonly cause: unknown) {
+    super(`Could not confirm whether the save was stored: ${cause instanceof Error ? cause.message : String(cause)}`);
+    this.name = 'UncertainWriteError';
+  }
+}
+
 export async function writeConfirmed(
   write: () => Promise<void>,
   read: () => Promise<string | null>,
@@ -17,8 +30,55 @@ export async function writeConfirmed(
     try {
       stored = await read();
     } catch {
-      throw e;
+      throw new UncertainWriteError(e);
     }
     if (stored !== expected) throw e;
+  }
+}
+
+export type Landed = 'landed' | 'not-landed' | 'unknown';
+
+type Unsure = { before: string | null; after: string; opId?: string };
+
+/**
+ * Remembers, per storage key, writes whose result is unknown. While a key is unsure a
+ * store must not mutate it from its cache (that cache may be stale, and writing it back
+ * would erase the write that did land). `reconcile` re-reads storage; only when that
+ * read succeeds is the key released, and it reports whether the original write landed.
+ *
+ * Nothing here is persisted: after an app restart the cache is rebuilt from storage
+ * anyway, but the knowledge "this operation may have landed" is lost.
+ */
+export class Reconciler {
+  private unsure = new Map<string, Unsure>();
+  private resolved = new Map<string, Landed>();
+
+  mark(key: string, state: Unsure) {
+    this.unsure.set(key, state);
+  }
+  isUnsure(key: string): boolean {
+    return this.unsure.has(key);
+  }
+  /** How an earlier uncertain operation turned out, once its key has been reconciled. */
+  outcomeOf(opId: string): Landed | undefined {
+    return this.resolved.get(opId);
+  }
+  forget(opId: string) {
+    this.resolved.delete(opId);
+  }
+
+  /**
+   * If `key` is unsure, re-read it. Returns the raw stored value to rebuild the cache from,
+   * or `undefined` when there was nothing to reconcile. Rejects (key stays unsure) when
+   * storage can't be read: unavailable storage is never treated as empty.
+   */
+  async reconcile(key: string, read: () => Promise<string | null>): Promise<{ raw: string | null } | undefined> {
+    const u = this.unsure.get(key);
+    if (!u) return undefined;
+    const raw = await read();
+    const landed: Landed = raw === u.after ? 'landed' : raw === u.before ? 'not-landed' : 'unknown';
+    if (u.opId) this.resolved.set(u.opId, landed);
+    this.unsure.delete(key);
+    return { raw };
   }
 }

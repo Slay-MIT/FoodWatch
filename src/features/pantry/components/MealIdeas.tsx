@@ -48,12 +48,17 @@ export function MealIdeas({ onAddFood }: { onAddFood?: () => void }) {
 
   const keyOf = (sg: MealSuggestion) => `${sg.recipeId}|${mealType}`;
 
+  const mealDeps = (sg: MealSuggestion) => ({
+    saveMeal: (opId: string) => logSuggestedMeal(sg.name, sg.nutrition, mealType, opId),
+    deduct: consumeFromPantry,
+  });
+
   const onLog = (sg: MealSuggestion, usedPantry: boolean): Promise<LogOutcome> =>
     logger.log(
       keyOf(sg),
       { name: sg.name, calories: sg.nutrition.calories },
       usedPantry ? sg.ingredients.map((i) => ({ itemId: i.itemId, grams: i.grams })) : null,
-      { saveMeal: () => logSuggestedMeal(sg.name, sg.nutrition, mealType), deduct: consumeFromPantry },
+      mealDeps(sg),
     );
 
   return (
@@ -66,9 +71,11 @@ export function MealIdeas({ onAddFood }: { onAddFood?: () => void }) {
         <View>
           {pending.map((p) => (
             <View key={p.key} style={[s.card, { marginTop: 12, borderColor: colors.warn }]}>
-              <Text style={s.title}>Meal saved. Pantry could not be updated.</Text>
+              <Text style={s.title}>{p.stage === 'save' ? 'Could not confirm the meal was saved.' : 'Meal saved. Pantry could not be updated.'}</Text>
               <Text style={[s.muted, { marginTop: 4 }]}>
-                {p.name} ({p.calories} kcal) is in your log. Retrying only updates the pantry; it does not log the meal again.
+                {p.stage === 'save'
+                  ? `${p.name} (${p.calories} kcal) may or may not be in your log. Retrying checks first and never adds it twice.`
+                  : `${p.name} (${p.calories} kcal) is in your log. Retrying only updates the pantry; it does not log the meal again.`}
               </Text>
               <View style={{ flexDirection: 'row', marginTop: 10 }}>
                 {p.retrying ? (
@@ -77,8 +84,8 @@ export function MealIdeas({ onAddFood }: { onAddFood?: () => void }) {
                   </View>
                 ) : (
                   <>
-                    <Pressable accessibilityRole="button" onPress={() => void logger.retryPantry(p.key, consumeFromPantry)} style={[s.button, { flex: 1 }]}>
-                      <Text style={s.buttonText}>Retry pantry update</Text>
+                    <Pressable accessibilityRole="button" onPress={() => void (p.stage === 'save' ? logger.retrySave(p.key).catch(() => {}) : logger.retryPantry(p.key, consumeFromPantry))} style={[s.button, { flex: 1 }]}>
+                      <Text style={s.buttonText}>{p.stage === 'save' ? 'Check and retry' : 'Retry pantry update'}</Text>
                     </Pressable>
                     <Pressable
                       accessibilityRole="button"
@@ -132,7 +139,7 @@ export function MealIdeas({ onAddFood }: { onAddFood?: () => void }) {
           )}
         </View>
       }
-      renderItem={({ item }) => <SuggestionCard suggestion={item} onLog={onLog} awaitingPantry={pending.some((p) => p.key === keyOf(item))} />}
+      renderItem={({ item }) => <SuggestionCard suggestion={item} onLog={onLog} awaiting={pending.find((p) => p.key === keyOf(item))?.stage} />}
     />
     <MealCapsEditor visible={editCaps} caps={caps} onClose={() => setEditCaps(false)} />
     </>
