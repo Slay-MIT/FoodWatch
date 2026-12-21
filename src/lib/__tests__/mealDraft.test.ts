@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { DEFAULT_DISH_GRAMS, mergeAnalysis, type DishGuess } from '../ml/foodModels';
-import { canSave, isDraftEdited, NO_NEW_FOODS_MESSAGE, planDishSwitch, planPlateResult, RequestGate, switchPrimaryDish, type Draft } from '../mealDraft';
+import { canSave, isDraftEdited, NO_NEW_FOODS_MESSAGE, planDishSwitch, planPlateResult, RequestGate, SaveGuard, switchPrimaryDish, type Draft } from '../mealDraft';
 import type { FoodItem } from '../../types/log';
 
 const per100g = { calories: 100, protein: 5, carbs: 20, fat: 2, fiber: 1, sugar: 1, sodium: 10 };
@@ -174,4 +174,46 @@ test('a result arriving after a save started is ignored', () => {
   const newer = gate.start();
   assert.equal(gate.isCurrent(request), false);
   assert.equal(gate.isCurrent(newer), true);
+});
+
+test('rapid repeated Save presses: only the first begins a save', () => {
+  const guard = new SaveGuard();
+  assert.equal(guard.tryBegin(), true);
+  assert.equal(guard.tryBegin(), false);
+  assert.equal(guard.tryBegin(), false);
+});
+
+test('analysis and dish selection are blocked while a save is held (the screen checks isHeld first)', () => {
+  const guard = new SaveGuard();
+  guard.tryBegin();
+  assert.equal(guard.isHeld(), true); // analyzeAsPlate, pickDish and analyze all return early on this
+  assert.equal(canSave({ saving: true, analyzing: false, itemCount: 3 }), false);
+});
+
+test('save during analysis, then a late result: the save invalidates the request', () => {
+  const guard = new SaveGuard();
+  const gate = new RequestGate();
+  const request = gate.start(); // analysis running
+  assert.equal(canSave({ saving: false, analyzing: true, itemCount: 3 }), false); // Save buttons disabled
+  guard.tryBegin(); // a save that starts anyway invalidates the analysis
+  gate.invalidate();
+  assert.equal(gate.isCurrent(request), false);
+});
+
+test('a failed save releases the guard and leaves corrections, sides and title intact', () => {
+  const { baseline, draft } = editedDosaMeal();
+  const custom: Draft = { ...draft, title: "Mom's breakfast" };
+  const snapshot = JSON.stringify(custom);
+  const guard = new SaveGuard();
+  assert.equal(guard.tryBegin(), true);
+  guard.end(); // addEntry threw
+  assert.equal(guard.isHeld(), false);
+  assert.equal(guard.tryBegin(), true); // retry allowed
+  assert.equal(JSON.stringify(custom), snapshot);
+  // After the failure, switching dish still keeps title, sides and the 150 g correction.
+  const r = planDishSwitch(custom, baseline, 'd1', 'Idli', () => item('i1', 'Idli', 120));
+  assert.equal(r.action, 'apply');
+  const a = r as { title: string; items: FoodItem[] };
+  assert.equal(a.title, "Mom's breakfast");
+  assert.deepEqual(a.items.map((i) => [i.name, i.grams]), [['Idli', 150], ['Sambar', 120], ['Chutney', 40]]);
 });

@@ -115,3 +115,24 @@ export class RequestGate {
     return id === this.current;
   }
 }
+
+/**
+ * Synchronous "a save is in progress" flag. React state updates after the press handler
+ * returns, so two quick presses could both pass a `saving` check; this flips immediately.
+ * While held, analysis, recognition and dish switching must not start. `end` releases it
+ * after a failed save (the draft was never changed, so nothing is lost).
+ */
+export class SaveGuard {
+  private held = false;
+  tryBegin(): boolean {
+    if (this.held) return false;
+    this.held = true;
+    return true;
+  }
+  end(): void {
+    this.held = false;
+  }
+  isHeld(): boolean {
+    return this.held;
+  }
+}

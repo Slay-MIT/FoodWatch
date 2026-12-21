@@ -12,7 +12,7 @@ import { describeError } from '../lib/errors';
 import { cleanText } from '../lib/security/validate';
 import { dayKey, mealForTime } from '../lib/dates';
 import { addEntry, itemNutrients } from '../lib/logStore';
-import { canSave, MEAL_KEPT, planDishSwitch, planPlateResult, RequestGate, type Draft } from '../lib/mealDraft';
+import { canSave, MEAL_KEPT, planDishSwitch, planPlateResult, RequestGate, SaveGuard, type Draft } from '../lib/mealDraft';
 import { stopVlm } from '../lib/ml/runner';
 import { analyzePlate, dishItem, recognizeMeal } from '../lib/recognize';
 import type { FoodItem, Meal } from '../types/log';
@@ -65,6 +65,8 @@ export default function AddMealScreen() {
   live.current = { title, items };
   // Bumped when a plate request starts and when the screen closes; an older request is ignored.
   const plateRequest = useRef(new RequestGate());
+  // Set the moment Save is pressed (state would lag a rapid second press); blocks everything that could change the draft.
+  const saveGuard = useRef(new SaveGuard());
   const navigation = useNavigation();
 
   /**
@@ -97,6 +99,7 @@ export default function AddMealScreen() {
   }
 
   async function analyze(uri: string) {
+    if (saveGuard.current.isHeld()) return;
     setPhase({ kind: 'working', stage: 'analyzing' });
     try {
       const r = await recognizeMeal({
@@ -154,6 +157,7 @@ export default function AddMealScreen() {
    * plate detection (no single main dish) it replaces the foods, asking first if they were edited.
    */
   function pickDish(d: DishGuess) {
+    if (saveGuard.current.isHeld()) return;
     const decision = planDishSwitch(live.current, baseline.current, primaryId, d.name, () =>
       servingFor(d.label ?? d.name) ? dishItem(d, 'medium') : null,
     );
@@ -195,7 +199,7 @@ export default function AddMealScreen() {
 
   /** "Multiple foods on this plate": ask the VLM for every food and its grams. */
   async function analyzeAsPlate() {
-    if (!photoUri) return;
+    if (!photoUri || saveGuard.current.isHeld()) return;
     const gate = plateRequest.current;
     const request = gate.start();
     setSwitching(true); // the meal stays on screen (and editable) while the model works
@@ -242,6 +246,7 @@ export default function AddMealScreen() {
   }
 
   async function doSave() {
+    if (!saveGuard.current.tryBegin()) return; // a save is already running
     plateRequest.current.invalidate(); // an analysis still running must not change the meal being saved
     setSwitching(false);
     setSaving(true);
@@ -256,6 +261,7 @@ export default function AddMealScreen() {
       });
       router.back();
     } catch (e) {
+      saveGuard.current.end(); // the draft is untouched: let the person fix it and try again
       Alert.alert('Could not save', describeError(e));
       setSaving(false);
     }
@@ -306,9 +312,9 @@ export default function AddMealScreen() {
         ) : null}
 
         {phase.kind === 'review' ? (
-          <>
-            <TextInput value={title} onChangeText={setTitle} maxLength={200} style={[styles.title, { color: t.text }]} accessibilityLabel="Meal name" />
-            <DishChips dishes={dishes} selected={title} onPick={pickDish} disabled={switching} />
+          <View style={styles.reviewBody} pointerEvents={saving ? 'none' : 'auto'}>
+            <TextInput value={title} onChangeText={setTitle} maxLength={200} style={[styles.title, { color: t.text }]} accessibilityLabel="Meal name" editable={!saving} />
+            <DishChips dishes={dishes} selected={title} onPick={pickDish} disabled={switching || saving} />
             {notes ? <Text style={{ color: t.muted }}>{notes}</Text> : null}
             {missing.length ? (
               <Text style={{ color: t.danger }}>
@@ -323,14 +329,14 @@ export default function AddMealScreen() {
                 icon="layers-outline"
                 onPress={analyzeAsPlate}
                 loading={switching}
-                disabled={switching}
+                disabled={switching || saving}
               />
             ) : null}
             <TotalsLine n={totals} />
             <MealPicker value={meal} onChange={setMeal} />
             <ItemsEditor items={items} onChange={setItems} />
             <Button title="Save to log" onPress={save} loading={saving} disabled={!canSaveNow} />
-          </>
+          </View>
         ) : null}
       </ScrollView>
       </KeyboardAvoidingView>
@@ -389,6 +395,7 @@ const styles = StyleSheet.create({
   photo: { width: '100%', aspectRatio: 4 / 3, borderRadius: 16 },
   center: { alignItems: 'center', gap: 12, marginTop: 24 },
   card: { gap: space.md },
+  reviewBody: { gap: 14 },
   flex: { flex: 1 },
   title: { fontSize: 22, fontWeight: '700', padding: 0 },
   buttons: { flexDirection: 'row', gap: 10 },
