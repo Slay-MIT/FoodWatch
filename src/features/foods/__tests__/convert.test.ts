@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { FoodIdentityConflictError, customFoodToItem, itemFromFood, kcalFromMacros, looksImplausible, planMyFoodSave, searchMyFoods, upsertMyFood, type MyFood } from '../convert';
+import { FoodIdentityConflictError, trySaveMyFood, customFoodToItem, itemFromFood, kcalFromMacros, looksImplausible, planMyFoodSave, searchMyFoods, upsertMyFood, type MyFood } from '../convert';
 import { ZERO_NUTRIENTS } from '../../../types/nutrition';
 
 const kcalOf = (item: { grams: number; per100g: { calories: number } }) => (item.per100g.calories * item.grams) / 100;
@@ -172,4 +172,28 @@ test('logged items are snapshots: changing the saved food later does not change 
   upsertMyFood([A], cal(A, 999));
   assert.equal(JSON.stringify(item), before);
   assert.equal(item.per100g.calories, 65);
+});
+
+test('trySaveMyFood: success returns the stored record as confirmed', async () => {
+  const stored = { ...A, id: 'stored' };
+  const r = await trySaveMyFood(async () => stored, A);
+  assert.equal(r.confirmed, stored);
+  assert.equal(r.food, stored);
+});
+
+test('trySaveMyFood: identity conflict still logs the food but confirms nothing', async () => {
+  const incoming = { ...A, barcode: B.barcode };
+  const r = await trySaveMyFood(async (f) => planMyFoodSave([A, B], f).saved, incoming);
+  assert.equal(r.confirmed, undefined);
+  assert.equal(r.food, incoming);
+  assert.ok(r.error instanceof FoodIdentityConflictError);
+});
+
+test('trySaveMyFood: an ordinary storage failure confirms nothing either', async () => {
+  const r = await trySaveMyFood(async () => {
+    throw new Error('disk full');
+  }, A);
+  assert.equal(r.confirmed, undefined);
+  assert.equal(r.food, A);
+  assert.equal((r.error as Error).message, 'disk full');
 });

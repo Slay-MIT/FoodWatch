@@ -192,6 +192,22 @@ function addWithFreshId(list: MyFood[], food: MyFood, barcode: string) {
   return { list: [saved, ...list], saved };
 }
 
+/**
+ * Try to keep a scanned food in My foods. The food can always be logged; `confirmed` is set only when
+ * the save went through, so callers never mark an unrelated saved food as recently used.
+ */
+export async function trySaveMyFood(
+  save: (food: MyFood) => Promise<MyFood>,
+  food: MyFood,
+): Promise<{ food: MyFood; confirmed?: MyFood; error?: unknown }> {
+  try {
+    const confirmed = await save(food);
+    return { food: confirmed, confirmed };
+  } catch (error) {
+    return { food, error };
+  }
+}
+
 export function upsertMyFood(list: MyFood[], food: MyFood): MyFood[] {
   return planMyFoodSave(list, food).list;
 }
