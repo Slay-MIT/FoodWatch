@@ -243,3 +243,80 @@ test('a group whose photo copy fails is saved without sharing the original file'
   }
   assert.equal(s.fs.files.size, 1, 'nothing leaked');
 });
+
+// ---- uncertain Undo ----
+async function undoSetup(photos: boolean) {
+  const s = await setup();
+  const { yesterday, today } = freshDays();
+  s.fs.reset();
+  const a = entry(yesterday, 'snack', 'Apple', 52, 180, photos ? `${PHOTOS}src-a.jpg` : undefined);
+  const b = entry(yesterday, 'snack', 'Nuts', 600, 30, photos ? `${PHOTOS}src-b.jpg` : undefined);
+  if (photos) s.fs.files.add(a.photoUri!).add(b.photoUri!);
+  seed(s, yesterday, [a, b]);
+  const own = { ...entry(today, 'breakfast', 'Toast', 80, 100, `${PHOTOS}mine.jpg`), id: 'mine' };
+  s.fs.files.add(own.photoUri!);
+  seed(s, today, [own]);
+  await s.log.getDayTotals(today);
+  const pick = await pickFor(s, yesterday, today, 'snack');
+  const r = s.createRelogger(s.log);
+  const saved = (await r.save(s.prepareRelog(pick, today, 'snack')))!;
+  assert.equal(saved.length, 2);
+  return { s, r, saved, yesterday, today, own, a, b };
+}
+
+test('uncertain Undo that landed: reported unknown, then settled as removed; its photos cleaned, others kept', async () => {
+  const { s, r, saved, today, own, a, b } = await undoSetup(true);
+  const copies = saved.map((e) => e.photoUri!);
+  assert.ok(copies.every((u) => s.fs.files.has(u)));
+  s.fake.setFault = 'after';
+  s.fake.getFault = true;
+  assert.equal(await r.undo(saved), 'unknown'); // not "still in your log"
+  s.fake.setFault = null;
+  s.fake.getFault = false;
+  assert.deepEqual(stored(s, today).map((e) => e.id), ['mine'], 'the delete actually landed');
+  assert.ok(copies.every((u) => s.fs.files.has(u)), 'photos not removed before the day is re-read');
+  assert.equal(await r.settleUndo(saved), 'removed');
+  assert.ok(copies.every((u) => !s.fs.files.has(u)), 'photos of the removed meals are cleaned up');
+  assert.ok(s.fs.files.has(own.photoUri!) && s.fs.files.has(a.photoUri!) && s.fs.files.has(b.photoUri!), 'unrelated photos untouched');
+  assert.deepEqual(stored(s, today).map((e) => e.id), ['mine']);
+});
+
+test('uncertain Undo that did not land: entries and photos stay, settle removes exactly them once', async () => {
+  const { s, r, saved, today } = await undoSetup(true);
+  const copies = saved.map((e) => e.photoUri!);
+  s.fake.setFault = 'before';
+  s.fake.getFault = true;
+  assert.equal(await r.undo(saved), 'unknown');
+  s.fake.setFault = null;
+  s.fake.getFault = false;
+  assert.equal(stored(s, today).length, 3, 'nothing was removed');
+  await assert.doesNotReject(s.log.findEntry(today, saved[0].id));
+  assert.ok(copies.every((u) => s.fs.files.has(u)), 'still referenced: photos kept');
+  assert.equal(await r.settleUndo(saved), 'removed');
+  assert.deepEqual(stored(s, today).map((e) => e.id), ['mine']);
+  assert.ok(copies.every((u) => !s.fs.files.has(u)));
+});
+
+test('settling an Undo needs readable storage and is repeatable after reconciliation', async () => {
+  const { s, r, saved, today } = await undoSetup(false);
+  s.fake.setFault = 'after';
+  s.fake.getFault = true;
+  assert.equal(await r.undo(saved), 'unknown');
+  await assert.rejects(r.settleUndo(saved), /read failed/); // unreadable: never assumed empty or present
+  s.fake.setFault = null;
+  s.fake.getFault = false;
+  assert.equal(await r.settleUndo(saved), 'removed');
+  assert.equal(await r.settleUndo(saved), 'removed'); // repeated after reconciliation: nothing more happens
+  assert.equal(await r.undo(saved), 'removed');
+  assert.deepEqual(stored(s, today).map((e) => e.id), ['mine'], 'the unrelated entry survives every repeat');
+});
+
+test('confirmed Undo success and confirmed failure stay distinguishable from unknown', async () => {
+  const { s, r, saved, today } = await undoSetup(false);
+  s.fake.setFault = 'before'; // read-back works: a confirmed failure
+  await assert.rejects(r.undo(saved), /write failed/);
+  s.fake.setFault = null;
+  assert.equal(stored(s, today).length, 3);
+  assert.equal(await r.undo(saved), 'removed');
+  assert.equal(stored(s, today).length, 1);
+});

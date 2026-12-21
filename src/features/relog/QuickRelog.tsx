@@ -5,7 +5,7 @@ import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-nati
 import { shiftDay } from '../../lib/dates';
 import { describeError } from '../../lib/errors';
 import { kcal } from '../../lib/format';
-import { addEntries, deleteEntries, useDayEntries, useDaysEntries } from '../../lib/logStore';
+import { addEntries, deleteEntries, findEntry, useDayEntries, useDaysEntries } from '../../lib/logStore';
 import type { LogEntry, Meal } from '../../types/log';
 import { font, radius, space, useTheme } from '../../ui';
 import { quickPicks, RECENT_DAYS, type QuickPick } from './quickPicks';
@@ -42,7 +42,7 @@ export function QuickRelog({ date, meal, onLogged, undo }: Props) {
 
   // One relogger per screen: its lock is synchronous, so two taps in the same frame
   // can't both start a save (React state would update too late to stop the second).
-  const relogger = useRef(createRelogger({ addEntries, deleteEntries })).current;
+  const relogger = useRef(createRelogger({ addEntries, deleteEntries, findEntry })).current;
   const [busy, setBusy] = useState<string | null>(null);
   const [lastLogged, setLastLogged] = useState<{ label: string; saved: LogEntry[] } | null>(null);
   const undoTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -83,16 +83,35 @@ export function QuickRelog({ date, meal, onLogged, undo }: Props) {
     const { saved, label } = lastLogged;
     setLastLogged(null);
     try {
-      await relogger.undo(saved);
+      const r = await relogger.undo(saved);
+      if (r === 'unknown') confirmUndo(saved);
     } catch (e) {
-      // One write for the whole group: it either all stayed or all went. If it failed it
-      // stayed, and the entries are still listed on Today.
+      // A CONFIRMED failure of the one write for the whole group: it all stayed, and the
+      // entries are still listed on Today. (An unknown result is handled above, never here.)
       Alert.alert(
         'Could not undo',
         `${label} is still in your log. Long-press ${saved.length > 1 ? 'each of its meals' : 'it'} on Today to delete it.\n\n${describeError(e)}`,
       );
     }
   };
+
+  /** The delete may or may not have landed: say so neutrally and offer a safe check. */
+  const confirmUndo = (saved: LogEntry[]) =>
+    Alert.alert('Could not confirm whether Undo completed', 'Check your log before making further changes.', [
+      { text: 'Close', style: 'cancel' },
+      {
+        text: 'Check and retry',
+        onPress: async () => {
+          try {
+            const r = await relogger.settleUndo(saved);
+            if (r === 'unknown') confirmUndo(saved);
+            else Alert.alert('Undone', 'Those meals are no longer in your log.');
+          } catch (e) {
+            Alert.alert('Could not check', `Check your log before making further changes.\n\n${describeError(e)}`);
+          }
+        },
+      },
+    ]);
 
   if (!picks.length && !lastLogged) return null;
 

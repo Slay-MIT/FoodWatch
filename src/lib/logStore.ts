@@ -200,8 +200,20 @@ function payloadKey(e: Omit<LogEntry, 'photoUri'>): string {
 /** Unsure marks are per day: wait for the day's earlier work, then re-read it if its last write had an unknown result. */
 async function readyDay(date: string): Promise<LogEntry[]> {
   await reconcileDay(date);
-  return loadDay(date);
+  const list = await loadDay(date);
+  // A delete with an unknown result left its photos in place. Now that the day is re-read,
+  // remove those no remaining entry uses (the delete landed); keep the rest (it did not).
+  const candidates = photoCleanup.get(date);
+  if (candidates) {
+    photoCleanup.delete(date);
+    const used = new Set(list.map((e) => e.photoUri));
+    candidates.filter((u) => !used.has(u)).forEach(deletePhoto);
+  }
+  return list;
 }
+
+/** Photos of entries whose delete had an unknown result, per day, until the day is re-read. */
+const photoCleanup = new Map<string, string[]>();
 
 /**
  * Save one entry. `id`, `date` and `time` come from the caller (see Submission) and must stay
@@ -273,7 +285,16 @@ export function deleteEntries(date: string, ids: string[]): Promise<void> {
   return serial(date, async () => {
     const list = await readyDay(date);
     const victims = list.filter((e) => ids.includes(e.id));
-    await commit(date, list.filter((e) => !ids.includes(e.id)));
+    if (!victims.length) return; // already gone (e.g. an earlier delete landed): nothing to write
+    try {
+      await commit(date, list.filter((e) => !ids.includes(e.id)));
+    } catch (e) {
+      if (e instanceof UncertainWriteError) {
+        const photos = victims.map((v) => v.photoUri).filter((u): u is string => !!u);
+        photoCleanup.set(date, [...(photoCleanup.get(date) ?? []), ...photos]);
+      }
+      throw e;
+    }
     victims.forEach((v) => deletePhoto(v.photoUri));
   });
 }
