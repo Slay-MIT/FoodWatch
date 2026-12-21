@@ -5,9 +5,12 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { ItemsEditor } from '../components/ItemsEditor';
 import { MealPicker } from '../components/MealPicker';
 import { TotalsLine } from '../components/TotalsLine';
-import { describeError } from '../lib/errors';
 import { dayKey, mealForTime } from '../lib/dates';
-import { addEntry, itemNutrients } from '../lib/logStore';
+import { describeError } from '../lib/errors';
+import { itemNutrients } from '../lib/logStore';
+import { useDraftSaver } from '../lib/useDraftSaver';
+import { checkDraft, confirmLeave, runDraftSave } from '../lib/draftUi';
+import { DraftLockBanner } from '../components/DraftLockBanner';
 import { cleanText } from '../lib/security/validate';
 import { CustomFoodForm, FoodSearch, findMyFoodByBarcode, itemFromFood, saveMyFood, touchMyFoods, type CustomFoodStart, type MyFood } from '../features/foods';
 import { BarcodeScanner } from '../features/pantry/components/BarcodeScanner';
@@ -27,7 +30,9 @@ export default function LogFoodScreen() {
   const [items, setItems] = useState<FoodItem[]>([]);
   const [meal, setMeal] = useState<Meal>(mealForTime());
   const [title, setTitle] = useState('');
-  const [saving, setSaving] = useState(false);
+  const saver = useDraftSaver(date);
+  const saving = saver.state() === 'saving';
+  const locked = saver.state() === 'locked';
   const [usedMyFoods, setUsedMyFoods] = useState<string[]>([]);
   const [scanning, setScanning] = useState(false);
   const [custom, setCustom] = useState<CustomFoodStart | null>(null);
@@ -78,22 +83,14 @@ export default function LogFoodScreen() {
 
   async function save() {
     if (!items.length) return;
-    setSaving(true);
-    try {
-      await addEntry({
-        date,
-        time: new Date().toISOString(),
-        meal,
-        title: cleanText(title, 200) || items.map((i) => i.name).join(', ').slice(0, 200),
-        items,
-      });
-      await touchMyFoods(usedMyFoods).catch(() => {});
-      router.back();
-    } catch (e) {
-      Alert.alert('Could not save', describeError(e));
-      setSaving(false);
-    }
+    await runDraftSave(saver, build, () => touchMyFoods(usedMyFoods).catch(() => {}));
   }
+  // The Submission (id, date, time) is made on the first Save press and reused by every retry.
+  const build = () => ({
+    meal,
+    title: cleanText(title, 200) || items.map((i) => i.name).join(', ').slice(0, 200),
+    items,
+  });
 
   const totals = sumNutrients(items.map(itemNutrients));
 
@@ -101,11 +98,13 @@ export default function LogFoodScreen() {
     <SafeAreaView style={{ flex: 1, backgroundColor: t.bg }} edges={['top']}>
       <ScreenHeader
         title="Add food"
-        left={{ label: 'Cancel', onPress: () => router.back() }}
-        right={{ label: 'Save', primary: true, onPress: save, disabled: saving || !items.length }}
+        left={{ label: 'Cancel', onPress: () => confirmLeave(saver, items.length > 0) }}
+        right={{ label: 'Save', primary: true, onPress: save, disabled: saving || locked || !items.length }}
       />
       <KeyboardAvoidingView behavior="padding" style={{ flex: 1 }}>
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+        {locked ? <DraftLockBanner onCheck={() => void checkDraft(saver, build)} onDiscard={() => confirmLeave(saver, true)} /> : null}
+        <View pointerEvents={locked ? 'none' : 'auto'} style={locked ? { opacity: 0.5 } : undefined}>
         {items.length > 0 ? (
           <>
             <TextInput
@@ -134,8 +133,9 @@ export default function LogFoodScreen() {
         <FoodSearch onPick={add} onEditMyFood={(food) => setCustom({ food })} />
 
         {items.length > 0 ? (
-          <Button title={saving ? 'Saving…' : 'Save to log'} onPress={save} loading={saving} style={{ marginTop: space.md }} />
+          <Button title={saving ? 'Saving…' : 'Save to log'} onPress={save} loading={saving} disabled={locked} style={{ marginTop: space.md }} />
         ) : null}
+        </View>
       </ScrollView>
       </KeyboardAvoidingView>
 

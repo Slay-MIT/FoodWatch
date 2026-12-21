@@ -2,11 +2,12 @@ import { Directory, File, Paths } from 'expo-file-system';
 import { useCallback, useRef, useSyncExternalStore } from 'react';
 import type { FoodItem, LogEntry, Meal } from '../types/log';
 import { scaleNutrients, sumNutrients, ZERO_NUTRIENTS, type Nutrients, type NutritionFacts } from '../types/nutrition';
-import { dayKey, mealForTime } from './dates';
-import { newId } from './id';
+import { mealForTime } from './dates';
+import { newSubmission, SubmissionConflictError, type Submission } from './submission';
 import { relocatePhotoUri } from './photoPath';
 import { serialQueue } from './serialQueue';
-import { backupSecureItem, getSecureItems, setSecureItem } from './security/secureStorage';
+import { Reconciler, UncertainWriteError, writeConfirmed } from './ambiguousWrite';
+import { backupSecureItem, getSecureItem, getSecureItems, setSecureItem } from './security/secureStorage';
 import { parseDayChecked } from './security/validate';
 
 /**
@@ -17,6 +18,10 @@ import { parseDayChecked } from './security/validate';
 const PREFIX = 'foodwatch.log.';
 
 const days = new Map<string, LogEntry[]>();
+/** Exact stored text each loaded day was read as / last written as (null: nothing stored). */
+const storedRaw = new Map<string, string | null>();
+/** Days whose last write has an unknown result: not mutated from cache until re-read. */
+const uncertain = new Reconciler();
 const listeners = new Set<() => void>();
 
 function emit() {
@@ -70,7 +75,10 @@ async function flush() {
     // Days are published only after that, so no write can start first.
     await Promise.all(batch.map((d, i) => (parsed[i].damaged ? backupSecureItem(PREFIX + d).catch(() => {}) : undefined)));
     batch.forEach((d, i) => {
-      if (!days.has(d)) days.set(d, parsed[i].entries);
+      if (!days.has(d)) {
+        days.set(d, parsed[i].entries);
+        storedRaw.set(d, raws[i]);
+      }
     });
     emit();
     waits.forEach(([d, w]) => w.resolve(days.get(d)!));
@@ -129,23 +137,51 @@ export function preloadDay(date: string): Promise<void> {
  */
 const serial = serialQueue();
 
+/**
+ * If a previous write to this day ended with an unknown result, re-read the day from
+ * storage and rebuild the cache before anything else touches it. Rejects while storage
+ * can't be read, so a stale cache is never written back over data that did land.
+ * Other days are unaffected.
+ */
+async function reconcileDay(date: string) {
+  const rec = await uncertain.reconcile(PREFIX + date, () => getSecureItem(PREFIX + date));
+  if (!rec) return;
+  days.set(date, parseStored(date, rec.raw).entries);
+  storedRaw.set(date, rec.raw);
+  emit();
+}
+
 async function commit(date: string, next: LogEntry[]) {
-  await setSecureItem(PREFIX + date, JSON.stringify(next));
+  const json = JSON.stringify(next);
+  try {
+    await writeConfirmed(() => setSecureItem(PREFIX + date, json), () => getSecureItem(PREFIX + date), json);
+  } catch (e) {
+    if (e instanceof UncertainWriteError) uncertain.mark(PREFIX + date, { before: storedRaw.get(date) ?? null, after: json });
+    throw e;
+  }
+  storedRaw.set(date, json);
   days.set(date, next);
   emit();
 }
 
-function keepPhoto(uri: string | undefined): string | undefined {
-  if (!uri) return undefined;
+/**
+ * Copy a photo into Documents/photos under a name taken from the entry id, so a retried
+ * save reuses the copy instead of piling up new ones. Returns the new path and whether this
+ * call created the file (only then may a confirmed failure delete it).
+ */
+function keepPhoto(uri: string | undefined, name: string): { uri: string | undefined; created: boolean; failed?: boolean } {
+  if (!uri) return { uri: undefined, created: false };
   try {
     const dir = new Directory(Paths.document, 'photos');
     if (!dir.exists) dir.create({ intermediates: true });
-    const dest = new File(dir, `${newId()}.jpg`);
+    const dest = new File(dir, `${name}.jpg`);
+    if (dest.uri === uri) return { uri, created: false };
+    if (dest.exists) return { uri: dest.uri, created: false };
     new File(uri).copySync(dest);
-    return dest.uri;
+    return { uri: dest.uri, created: true };
   } catch (e) {
     console.warn('Could not keep photo', e);
-    return uri;
+    return { uri, created: false, failed: true };
   }
 }
 
@@ -156,45 +192,106 @@ function deletePhoto(uri: string | undefined) {
   } catch {}
 }
 
-export function addEntry(entry: Omit<LogEntry, 'id'>): Promise<LogEntry> {
-  return serial(entry.date, async () => {
-    const list = await loadDay(entry.date);
-    const photoUri = keepPhoto(entry.photoUri);
-    const saved: LogEntry = { ...entry, id: newId(), photoUri };
+/** The fields that identify what a save meant; used to tell a repeat of a save from a different meal with the same id. */
+function payloadKey(e: Omit<LogEntry, 'photoUri'>): string {
+  return JSON.stringify([e.date, e.time, e.meal, e.title, e.items.map((i) => [i.id, i.name, i.grams, i.per100g.calories])]);
+}
+
+/** Unsure marks are per day: wait for the day's earlier work, then re-read it if its last write had an unknown result. */
+async function readyDay(date: string): Promise<LogEntry[]> {
+  await reconcileDay(date);
+  return loadDay(date);
+}
+
+/**
+ * Save one entry. `id`, `date` and `time` come from the caller (see Submission) and must stay
+ * the same on every retry: an entry with that id already stored with the same contents is
+ * returned, not added again; with different contents it throws SubmissionConflictError.
+ */
+export { SubmissionConflictError };
+
+export function addEntry(entry: LogEntry): Promise<LogEntry> {
+  return addEntries(entry.date, [entry], entry.id).then((r) => r[0]);
+}
+
+/**
+ * Save several entries to one day in a single serial, reconciled write (all or nothing).
+ * Repeating the same call is safe, by the same rule as addEntry. A photo is copied to
+ * photos/<id>.jpg, or photos/<groupId>-<n>.jpg when there is more than one entry.
+ */
+export function addEntries(date: string, entries: LogEntry[], groupId: string): Promise<LogEntry[]> {
+  return serial(date, async () => {
+    const list = await readyDay(date);
+    const toAdd: LogEntry[] = [];
+    const created: string[] = [];
+    const result = entries.map((entry, n) => {
+      if (entry.date !== date) throw new Error('All entries in one save must be for the same day.');
+      const existing = list.find((e) => e.id === entry.id);
+      if (existing) {
+        if (payloadKey(existing) !== payloadKey(entry)) throw new SubmissionConflictError(entry.id);
+        return existing;
+      }
+      const kept = keepPhoto(entry.photoUri, entries.length > 1 ? `${groupId}-${n}` : entry.id);
+      if (kept.created && kept.uri) created.push(kept.uri);
+      // Copy failed and the original belongs to another logged meal: save without a photo
+      // rather than share that file (deleting either meal would delete it for both).
+      const shared = kept.failed === true && !!kept.uri?.startsWith(Paths.document.uri);
+      const saved: LogEntry = { ...entry, photoUri: shared ? undefined : kept.uri };
+      toAdd.push(saved);
+      return saved;
+    });
+    if (!toAdd.length) return result;
     try {
-      await commit(entry.date, [...list, saved].sort((a, b) => a.time.localeCompare(b.time)));
+      await commit(date, [...list, ...toAdd].sort((a, b) => a.time.localeCompare(b.time)));
     } catch (e) {
-      if (photoUri !== entry.photoUri) deletePhoto(photoUri); // the copy made for this save
+      // After an unknown result the photo may be referenced by data that did land: keep it.
+      if (!(e instanceof UncertainWriteError)) created.forEach(deletePhoto);
       throw e;
     }
-    return saved;
+    return result;
   });
+}
+
+/** Look a saved entry up after reconciling the day with storage; used to check whether an uncertain save landed. Rejects if storage can't be read. */
+export function findEntry(date: string, id: string): Promise<LogEntry | undefined> {
+  return serial(date, async () => (await readyDay(date)).find((e) => e.id === id));
 }
 
 export function updateEntry(entry: LogEntry): Promise<void> {
   return serial(entry.date, async () => {
-    const list = await loadDay(entry.date);
+    const list = await readyDay(entry.date);
     await commit(entry.date, list.map((e) => (e.id === entry.id ? entry : e)));
   });
 }
 
 export function deleteEntry(date: string, id: string): Promise<void> {
+  return deleteEntries(date, [id]);
+}
+
+/** Remove several entries from one day in a single serial, reconciled write. */
+export function deleteEntries(date: string, ids: string[]): Promise<void> {
   return serial(date, async () => {
-    const list = await loadDay(date);
-    const victim = list.find((e) => e.id === id);
-    await commit(date, list.filter((e) => e.id !== id));
-    deletePhoto(victim?.photoUri);
+    const list = await readyDay(date);
+    const victims = list.filter((e) => ids.includes(e.id));
+    await commit(date, list.filter((e) => !ids.includes(e.id)));
+    victims.forEach((v) => deletePhoto(v.photoUri));
   });
 }
 
 /**
- * Log a meal again, e.g. the same breakfast as yesterday: a copy with the time set to
- * now, on `date` (today by default). The photo is copied too, so deleting one meal
- * never removes the other's photo.
+ * Log a meal again, e.g. the same breakfast as yesterday: a copy dated by `submission`
+ * (a fresh one per tap, today by default). The photo is copied too, so deleting one meal
+ * never removes the other's photo. Item ids come from the submission, so repeating the
+ * same submission is recognised as the same save.
  */
-export async function logAgain(entry: LogEntry, date: string = dayKey()): Promise<LogEntry> {
-  const { id: _id, ...rest } = entry;
-  return addEntry({ ...rest, date, time: new Date().toISOString(), items: entry.items.map((i) => ({ ...i, id: newId() })) });
+export function logAgain(entry: LogEntry, submission: Submission = newSubmission()): Promise<LogEntry> {
+  return addEntry({
+    ...entry,
+    id: submission.id,
+    date: submission.date,
+    time: submission.time,
+    items: entry.items.map((i, n) => ({ ...i, id: `${submission.id}-${n}` })),
+  });
 }
 
 export function getEntry(date: string, id: string): LogEntry | undefined {
@@ -254,16 +351,17 @@ export async function logMeal(
   name: string,
   facts: NutritionFacts & Partial<Nutrients>,
   meal: Meal = mealForTime(),
-  date: string = dayKey(),
+  submission: Submission = newSubmission(),
 ): Promise<LogEntry> {
   return addEntry({
-    date,
-    time: new Date().toISOString(),
+    id: submission.id,
+    date: submission.date,
+    time: submission.time,
     meal,
     title: name,
     items: [
       {
-        id: newId(),
+        id: `${submission.id}-0`,
         name,
         grams: 100,
         portion: '1 serving',
