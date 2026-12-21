@@ -1,0 +1,45 @@
+import assert from 'node:assert/strict';
+import { afterEach, test } from 'node:test';
+import { LookupUnavailableError, lookupBarcode } from '../openFoodFacts';
+
+const real = globalThis.fetch;
+afterEach(() => {
+  globalThis.fetch = real;
+});
+const respond = (fn: () => Response | Promise<Response>) => {
+  globalThis.fetch = (async () => fn()) as typeof fetch;
+};
+
+const product = {
+  status: 1,
+  product: { product_name: 'Oat bar', brands: 'Acme', nutriments: { 'energy-kcal_100g': 400, proteins_100g: 8, carbohydrates_100g: 60, fat_100g: 12 } },
+};
+
+test('a known product is returned', async () => {
+  respond(() => new Response(JSON.stringify(product)));
+  assert.equal((await lookupBarcode('4006381333931'))?.name, 'Oat bar (Acme)');
+});
+
+test('an unknown product (404) is null, not an error', async () => {
+  respond(() => new Response(JSON.stringify({ status: 0 }), { status: 404 }));
+  assert.equal(await lookupBarcode('4006381333931'), null);
+});
+
+test('offline or a server error throws, so the app can say "couldn\'t reach"', async () => {
+  respond(() => {
+    throw new TypeError('Network request failed');
+  });
+  await assert.rejects(lookupBarcode('4006381333931'), LookupUnavailableError);
+  respond(() => new Response('oops', { status: 503 }));
+  await assert.rejects(lookupBarcode('4006381333931'), LookupUnavailableError);
+});
+
+test('a non-numeric code never reaches the network', async () => {
+  let called = false;
+  respond(() => {
+    called = true;
+    return new Response('{}');
+  });
+  assert.equal(await lookupBarcode('../../etc'), null);
+  assert.equal(called, false);
+});

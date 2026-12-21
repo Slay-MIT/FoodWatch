@@ -7,6 +7,8 @@ import { LockGate } from '../components/LockGate';
 import { dayKey } from '../lib/dates';
 import { preloadDay } from '../lib/logStore';
 import { releaseVlm } from '../lib/ml/runner';
+import { getSecureItem, setSecureItem } from '../lib/security/secureStorage';
+import { setUsdaCacheStore } from '../lib/usda';
 import { initAppLock } from '../lib/security/appLock';
 import { loadSettings, useSettings } from '../lib/settings';
 import { palettes } from '../ui/theme';
@@ -15,6 +17,10 @@ import { palettes } from '../ui/theme';
 // right screen (onboarding or Today) instead of a flash of the wrong one.
 SplashScreen.preventAutoHideAsync().catch(() => {});
 SplashScreen.setOptions({ duration: 250, fade: true });
+
+// Remember USDA answers between launches, encrypted like the rest of the app's data.
+const USDA_CACHE_KEY = 'foodwatch.usdaCache.v1';
+setUsdaCacheStore({ load: () => getSecureItem(USDA_CACHE_KEY), save: (json) => setSecureItem(USDA_CACHE_KEY, json) });
 
 function navTheme(dark: boolean) {
   const base = dark ? DarkTheme : DefaultTheme;

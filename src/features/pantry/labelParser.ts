@@ -61,6 +61,13 @@ export function parseNutritionLabel(text: string): LabelParse | null {
     const list = kcals.length ? kcals : before;
     calories = list[hasPer100 ? column : 0] ?? list[0];
   }
+  // Energy printed only in kJ (common outside the US): convert, never read kJ as kcal.
+  if (calories === undefined) {
+    const kjLine = findLine(lines, /\d\s*kj\b/);
+    const kjs = kjLine ? [...kjLine.matchAll(/(\d+(?:[.,]\d+)?)\s*kj\b/g)].map((m) => toNum(m[1])) : [];
+    const kj = kjs[hasPer100 ? column : 0] ?? kjs[0];
+    if (kj !== undefined) calories = kj / 4.184;
+  }
   if (calories === undefined) calories = pick(findLine(lines, /calories|energy/, /from fat/), /calories|energy/);
 
   const protein = pick(findLine(lines, /protein/), /protein/);
