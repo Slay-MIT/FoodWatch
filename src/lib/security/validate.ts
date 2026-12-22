@@ -31,6 +31,7 @@ const FoodItemSchema = z.object({
     z.object({ kind: z.literal('manual'), from: z.enum(['custom', 'catalog', 'barcode', 'pantry']) }),
   ]),
   confidence: z.enum(['low', 'medium', 'high']),
+  measure: z.object({ unit: z.enum(['serving', 'ml']), amount: num, per: NutrientsSchema }).optional(),
 });
 
 export const ProfileSchema = z.object({
@@ -79,6 +80,9 @@ const MEALS = new Set(['breakfast', 'lunch', 'dinner', 'snack']);
 function repairItem(it: unknown): unknown {
   if (!isObj(it)) return it;
   const badGrams = !(typeof it.grams === 'number' && Number.isFinite(it.grams));
+  // An amount in servings or ml is repaired like any number; one that is not understood is dropped, never guessed.
+  const m = it.measure;
+  const measure = isObj(m) && (m.unit === 'serving' || m.unit === 'ml') && isObj(m.per) ? { unit: m.unit, amount: clampNum(m.amount), per: repairNutrients(m.per) } : undefined;
   const source = !isObj(it.source)
     ? { kind: 'ai' }
     : it.source.kind === 'usda'
@@ -92,6 +96,7 @@ function repairItem(it: unknown): unknown {
     portion: cut(it.portion ?? '', 200),
     grams: clampNum(it.grams),
     per100g: repairNutrients(it.per100g),
+    measure,
     source,
     // A lost amount is shown as 0 g and flagged, rather than dropping the whole meal.
     confidence: badGrams || !CONFIDENCE.has(String(it.confidence)) ? 'low' : it.confidence,
@@ -209,6 +214,8 @@ const MyFoodSchema = z.object({
   name: text(200),
   per100g: NutrientsSchema,
   servingGrams: num.optional(),
+  /** How the values were entered; absent on foods saved before this field existed (basis unknown). */
+  basis: z.enum(['per100g', 'serving', 'per100ml']).optional(),
   barcode: z.string().regex(/^\d{6,14}$/).optional(),
   from: z.enum(['custom', 'barcode']),
   lastUsed: text(40),

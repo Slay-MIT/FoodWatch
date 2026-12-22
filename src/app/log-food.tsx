@@ -9,6 +9,7 @@ import { dayKey, mealForTime } from '../lib/dates';
 import { describeError } from '../lib/errors';
 import { itemNutrients } from '../lib/logStore';
 import { useDraftSaver } from '../lib/useDraftSaver';
+import { autoTitle, canEditFoods, type ItemsEvent } from '../lib/mealDraft';
 import { checkDraft, confirmLeave, runDraftSave } from '../lib/draftUi';
 import { DraftLockBanner } from '../components/DraftLockBanner';
 import { cleanText } from '../lib/security/validate';
@@ -46,7 +47,16 @@ export default function LogFoodScreen() {
     afterScanner.current = null;
   };
 
+  /** Live: a save that has just started or a locked draft must not change the meal. */
+  const canEditNow = () => canEditFoods({ saving: saver.state() === 'saving', locked: saver.state() === 'locked' });
+  const onItemsChange = (next: FoodItem[], event?: ItemsEvent) => {
+    if (!canEditNow()) return;
+    setItems(next);
+    void event; // the title here is generated at Save from the foods (empty = automatic), so there is nothing else to update
+  };
+
   const add = (item: FoodItem, myFood?: MyFood) => {
+    if (!canEditNow()) return;
     setItems((list) => [...list, item]);
     if (myFood) setUsedMyFoods((ids) => (ids.includes(myFood.id) ? ids : [...ids, myFood.id]));
   };
@@ -86,13 +96,13 @@ export default function LogFoodScreen() {
   };
 
   async function save() {
-    if (!items.length) return;
+    if (!items.length || !canEditNow()) return; // also refuses a second press while saving
     await runDraftSave(saver, build, () => touchMyFoods(usedMyFoods).catch(() => {}));
   }
   // The Submission (id, date, time) is made on the first Save press and reused by every retry.
   const build = () => ({
     meal,
-    title: cleanText(title, 200) || items.map((i) => i.name).join(', ').slice(0, 200),
+    title: cleanText(title, 200) || autoTitle(items),
     items,
   });
 
@@ -114,14 +124,14 @@ export default function LogFoodScreen() {
             <TextInput
               value={title}
               onChangeText={setTitle}
-              placeholder={items.map((i) => i.name).join(', ')}
+              placeholder={autoTitle(items)}
               placeholderTextColor={t.faint}
               style={[styles.title, { color: t.text }]}
               accessibilityLabel="Meal name"
             />
             <TotalsLine n={totals} />
             <MealPicker value={meal} onChange={setMeal} />
-            <ItemsEditor items={items} onChange={setItems} allowAdd={false} />
+            <ItemsEditor items={items} onChange={onItemsChange} allowAdd={false} disabled={saving || locked} canEdit={canEditNow} />
           </>
         ) : (
           <Text style={[font.callout, { color: t.muted }]}>

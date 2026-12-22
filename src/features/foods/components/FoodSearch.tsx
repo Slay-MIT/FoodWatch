@@ -7,9 +7,11 @@ import type { Nutrients, NutritionFacts } from '../../../types/nutrition';
 import { radius, space, useTheme } from '../../../ui';
 import { searchCatalog } from '../../pantry/foodCatalog';
 import { usePantry } from '../../pantry/pantryStore';
-import { itemFromFood, searchMyFoods, type MyFood } from '../convert';
+import { itemFromFood, quantityKind, searchMyFoods, type FoodBasis, type MyFood } from '../convert';
 import { useMyFoods } from '../myFoods';
 import { searchKatori } from '../replace';
+
+const PER = { gram: 'per 100 g', legacy: 'per 100 g', 'serving-unknown': 'per serving', per100ml: 'per 100 ml' } as const;
 
 type Row = {
   key: string;
@@ -17,6 +19,7 @@ type Row = {
   per100g: NutritionFacts | Nutrients;
   servingGrams?: number;
   servingLabel?: string;
+  basis?: FoodBasis;
   source: FoodItem['source'];
   myFood?: MyFood;
 };
@@ -57,6 +60,7 @@ export function FoodSearch({
       name: f.name,
       per100g: f.per100g,
       servingGrams: f.servingGrams,
+      basis: f.basis,
       source: { kind: 'manual', from: f.from },
       myFood: f,
     }));
@@ -70,6 +74,7 @@ export function FoodSearch({
         name: p.name,
         per100g: p.per100g,
         servingGrams: p.unit === 'pcs' ? p.gramsPerPiece ?? 100 : undefined,
+        basis: p.unit === 'ml' ? 'per100ml' : undefined,
         source: { kind: 'manual', from: 'pantry' },
       }));
     const builtIn: Row[] = searchCatalog(q, 6).map((c) => ({
@@ -157,7 +162,7 @@ export function FoodSearch({
                       {r.name}
                     </Text>
                     <Text style={{ color: t.muted, fontSize: 13 }}>
-                      {Math.round(r.per100g.calories)} kcal · {Math.round(r.per100g.protein * 10) / 10} g protein per 100 g
+                      {Math.round(r.per100g.calories)} kcal · {Math.round(r.per100g.protein * 10) / 10} g protein {PER[quantityKind(r)]}
                       {r.servingGrams ? ` · ${r.servingLabel ?? 'serving'} (${Math.round(r.servingGrams)} g)` : ''}
                     </Text>
                   </View>

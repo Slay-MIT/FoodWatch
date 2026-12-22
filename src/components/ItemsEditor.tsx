@@ -3,16 +3,16 @@ import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { newId } from '../lib/id';
 import { grams, kcal } from '../lib/format';
-import { itemNutrients } from '../lib/logStore';
+import { AMOUNT_LIMITS, MAX_ITEM_GRAMS, parseAmount } from '../lib/amount';
+import { itemAmount, itemNutrients, withAmount } from '../lib/itemNutrition';
+import type { ItemsEvent } from '../lib/mealDraft';
 import type { FoodItem, ManualSource, NutritionSource } from '../types/log';
 import { ZERO_NUTRIENTS } from '../types/nutrition';
 import { FoodPickerSheet } from '../features/foods/components/FoodPickerSheet';
 import { addFoodItem, replaceInList, undoReplacement, type ReplaceUndo } from '../features/foods/replace';
 import { useTheme } from './theme';
 
-/** Most grams one food can have on the log; keeps a typo like 1000000 from breaking the meal. */
-export const MAX_ITEM_GRAMS = 10_000;
-const clampGrams = (g: number) => Math.min(Math.max(g, 1), MAX_ITEM_GRAMS);
+export { MAX_ITEM_GRAMS };
 
 /**
  * Editable list of foods: change grams, replace a food with another from the offline database,
@@ -23,19 +23,23 @@ export function ItemsEditor({
   onChange,
   allowAdd = true,
   disabled = false,
-  onReplaced,
-  onReplaceUndone,
+  canEdit,
+  restorePrimary,
 }: {
   items: FoodItem[];
-  onChange: (items: FoodItem[]) => void;
+  /** The new list; `event` says when it came from a replacement or its undo (the screen updates its title and main dish). */
+  onChange: (items: FoodItem[], event?: ItemsEvent) => void;
   /** Show the "Add food" button. Off where the screen has its own add controls. */
   allowAdd?: boolean;
   /** A save is running or the draft is locked: foods can't be replaced, added or removed. */
   disabled?: boolean;
-  /** A food was replaced (for the screen's title and portion-picker bookkeeping). */
-  onReplaced?: (before: FoodItem, after: FoodItem) => void;
-  /** The last replacement was undone. */
-  onReplaceUndone?: (before: FoodItem, after: FoodItem) => void;
+  /**
+   * Checked at the moment of every change (replace, add, remove, rename, amount, undo), so a sheet that was
+   * confirmed just as a save started or the draft locked can't change the meal. `disabled` only dims the screen.
+   */
+  canEdit?: () => boolean;
+  /** Whether replacing this row switched the screen's main dish off (so Undo may switch it back on). */
+  restorePrimary?: (id: string) => boolean;
 }) {
   const t = useTheme();
   const [adding, setAdding] = useState<'closed' | 'search' | 'manual'>('closed');
@@ -43,17 +47,21 @@ export function ItemsEditor({
   const [undo, setUndo] = useState<ReplaceUndo>();
   const replacing = items.find((i) => i.id === replacingId);
 
-  const update = (id: string, patch: Partial<FoodItem>) =>
-    onChange(items.map((it) => (it.id === id ? { ...it, ...patch } : it)));
+  const allowed = () => !disabled && (canEdit ? canEdit() : true);
+  /** Every change goes through here, so none can slip past a save or a lock. */
+  const commit = (list: FoodItem[], event?: ItemsEvent): boolean => {
+    if (!allowed()) return false;
+    onChange(list, event);
+    return true;
+  };
+  const update = (id: string, patch: (it: FoodItem) => FoodItem) => commit(items.map((it) => (it.id === id ? patch(it) : it)));
 
   const replaceWith = (next: FoodItem) => {
     const before = items.find((i) => i.id === next.id);
-    const list = before && !disabled ? replaceInList(items, next.id, next) : null;
+    const list = before ? replaceInList(items, next.id, next) : null;
     setReplacingId(undefined);
     if (!before || !list) return;
-    onChange(list);
-    setUndo({ before, after: next });
-    onReplaced?.(before, next);
+    if (commit(list, { type: 'replace', before, after: next })) setUndo({ before, after: next });
   };
   // Only offered while the replaced row is exactly as the replacement left it: newer edits are never overwritten.
   const undoable = undo && !disabled && undoReplacement(items, undo) ? undo : undefined;
@@ -72,9 +80,7 @@ export function ItemsEditor({
             onPress={() => {
               const list = undoReplacement(items, undoable);
               if (!list) return;
-              onChange(list);
-              onReplaceUndone?.(undoable.before, undoable.after);
-              setUndo(undefined);
+              if (commit(list, { type: 'undo', before: undoable.before, after: undoable.after, restorePrimary: !!restorePrimary?.(undoable.after.id) })) setUndo(undefined);
             }}
           >
             <Text style={{ color: t.accent, fontWeight: '700' }}>Undo</Text>
@@ -87,15 +93,15 @@ export function ItemsEditor({
           item={it}
           locked={disabled}
           onChange={(patch) => update(it.id, patch)}
-          onReplace={() => setReplacingId(it.id)}
-          onRemove={() => onChange(items.filter((x) => x.id !== it.id))}
+          onReplace={() => allowed() && setReplacingId(it.id)}
+          onRemove={() => commit(items.filter((x) => x.id !== it.id))}
         />
       ))}
       {!allowAdd ? null : adding === 'manual' ? (
         <ManualItemForm
           onCancel={() => setAdding('closed')}
           onAdd={(item) => {
-            onChange([...items, item]);
+            commit([...items, item]);
             setAdding('closed');
           }}
         />
@@ -104,7 +110,7 @@ export function ItemsEditor({
           accessibilityRole="button"
           accessibilityLabel="Add food"
           disabled={disabled}
-          onPress={() => setAdding('search')}
+          onPress={() => allowed() && setAdding('search')}
           style={[styles.addBtn, { borderColor: t.border, opacity: disabled ? 0.45 : 1 }]}
         >
           <Text style={{ color: t.accent, fontWeight: '600' }}>+ Add food</Text>
@@ -121,7 +127,7 @@ export function ItemsEditor({
         onClose={() => setAdding('closed')}
         onManual={() => setAdding('manual')}
         onConfirm={(item) => {
-          onChange(addFoodItem(items, item));
+          commit(addFoodItem(items, item));
           setAdding('closed');
         }}
       />
@@ -129,21 +135,34 @@ export function ItemsEditor({
   );
 }
 
-function ItemRow({ item, locked, onChange, onReplace, onRemove }: { item: FoodItem; locked: boolean; onChange: (p: Partial<FoodItem>) => void; onReplace: () => void; onRemove: () => void }) {
+function ItemRow({ item, locked, onChange, onReplace, onRemove }: { item: FoodItem; locked: boolean; onChange: (p: (it: FoodItem) => FoodItem) => void; onReplace: () => void; onRemove: () => void }) {
   const t = useTheme();
   const n = itemNutrients(item);
-  const [gramsText, setGramsText] = useState(String(item.grams));
+  const { unit, amount } = itemAmount(item);
+  const unitLabel = unit === 'serving' ? 'servings' : unit;
+  const [amountText, setAmountText] = useState(String(amount));
+  const [error, setError] = useState<string>();
   const [renaming, setRenaming] = useState(false);
-  // Follow grams set from outside this box (e.g. the Small / Medium / Large picker),
+  // Follow an amount set from outside this box (e.g. the Small / Medium / Large picker),
   // but leave it alone while the person is typing a value that already matches.
   useEffect(() => {
-    setGramsText((text) => (parseFloat(text.replace(',', '.')) === item.grams ? text : String(item.grams)));
-  }, [item.grams]);
+    setAmountText((text) => {
+      const p = parseAmount(text, unit);
+      return p.ok && p.value === amount ? text : String(amount);
+    });
+  }, [amount, unit]);
 
-  const step = (delta: number) => {
-    const g = clampGrams(Math.round(item.grams + delta));
-    setGramsText(String(g));
-    onChange({ grams: g });
+  const set = (value: number) => {
+    setError(undefined);
+    setAmountText(String(value));
+    onChange((it) => withAmount(it, value));
+  };
+  const step = (dir: 1 | -1) => {
+    const size = unit === 'serving' ? 0.5 : amount >= 50 ? 10 : 5;
+    const raw = amount + dir * size;
+    const next = unit === 'serving' ? Math.round(raw * 10) / 10 : Math.round(raw);
+    const { min, max } = AMOUNT_LIMITS[unit];
+    set(Math.min(Math.max(next, min), max));
   };
 
   return (
@@ -152,7 +171,7 @@ function ItemRow({ item, locked, onChange, onReplace, onRemove }: { item: FoodIt
         {renaming ? (
           <TextInput
             value={item.name}
-            onChangeText={(name) => onChange({ name })}
+            onChangeText={(name) => onChange((it) => ({ ...it, name }))}
             onEndEditing={() => setRenaming(false)}
             onBlur={() => setRenaming(false)}
             autoFocus
@@ -188,23 +207,34 @@ function ItemRow({ item, locked, onChange, onReplace, onRemove }: { item: FoodIt
       )}
       <View style={styles.rowBottom}>
         <View style={styles.stepper}>
-          <StepButton label="−" onPress={() => step(item.grams > 50 ? -10 : -5)} />
+          <StepButton label="−" onPress={() => step(-1)} />
           <TextInput
-            value={gramsText}
-            onEndEditing={() => setGramsText(String(item.grams))}
+            value={amountText}
+            editable={!locked}
+            onEndEditing={() => setAmountText(String(amount))}
             onChangeText={(s) => {
-              setGramsText(s);
-              const g = parseFloat(s.replace(',', '.'));
-              if (g > 0) onChange({ grams: clampGrams(g) });
+              setAmountText(s);
+              const p = parseAmount(s, unit);
+              if (p.ok) {
+                setError(undefined);
+                onChange((it) => withAmount(it, p.value));
+              } else {
+                setError(`Not changed. ${p.error}`);
+              }
             }}
             keyboardType="decimal-pad"
-            style={[styles.gramsInput, { color: t.text, borderColor: t.border }]}
-            accessibilityLabel="Grams"
+            style={[styles.gramsInput, { color: t.text, borderColor: error ? t.danger : t.border }]}
+            accessibilityLabel={unit === 'g' ? 'Grams' : unit === 'ml' ? 'Millilitres' : 'Servings'}
           />
-          <Text style={{ color: t.muted }}>g</Text>
-          <StepButton label="+" onPress={() => step(item.grams >= 50 ? 10 : 5)} />
+          <Text style={{ color: t.muted }}>{unitLabel === 'servings' ? 'servings' : unitLabel}</Text>
+          <StepButton label="+" onPress={() => step(1)} />
         </View>
       </View>
+      {error ? (
+        <Text style={{ color: t.danger, fontSize: 13 }} accessibilityLiveRegion="polite">
+          {error}
+        </Text>
+      ) : null}
       <Text style={{ color: t.muted, fontSize: 13, fontVariant: ['tabular-nums'] }}>
         Protein {grams(n.protein)} · Carbs {grams(n.carbs)} · Fat {grams(n.fat)}
       </Text>
@@ -259,10 +289,12 @@ function ManualItemForm({ onAdd, onCancel }: { onAdd: (item: FoodItem) => void; 
   const t = useTheme();
   const [v, setV] = useState<Record<string, string>>({});
   const num = (k: string) => Math.min(Math.max(parseFloat((v[k] ?? '').replace(',', '.')) || 0, 0), MAX_ITEM_GRAMS * 10);
-  const valid = (v.name ?? '').trim() && num('grams') > 0;
+  const gramsParsed = parseAmount(v.grams ?? '', 'g');
+  const valid = (v.name ?? '').trim() && gramsParsed.ok;
 
   const submit = () => {
-    const g = clampGrams(num('grams'));
+    if (!gramsParsed.ok) return;
+    const g = gramsParsed.value;
     const f = 100 / g;
     onAdd({
       id: newId(),
@@ -284,8 +316,9 @@ function ManualItemForm({ onAdd, onCancel }: { onAdd: (item: FoodItem) => void; 
             value={v[fld.key] ?? ''}
             onChangeText={(s) => setV({ ...v, [fld.key]: s })}
             keyboardType={fld.numeric ? 'decimal-pad' : 'default'}
-            style={[styles.input, { color: t.text, borderColor: t.border }]}
+            style={[styles.input, { color: t.text, borderColor: fld.key === 'grams' && v.grams && !gramsParsed.ok ? t.danger : t.border }]}
           />
+          {fld.key === 'grams' && v.grams && !gramsParsed.ok ? <Text style={{ color: t.danger, fontSize: 13 }}>{gramsParsed.error}</Text> : null}
         </View>
       ))}
       <View style={{ flexDirection: 'row', gap: 16, justifyContent: 'flex-end', marginTop: 4 }}>

@@ -1,6 +1,8 @@
+import { AMOUNT_LIMITS, type AmountUnit } from '../../lib/amount';
 import { newId } from '../../lib/id';
+import { itemAmount, itemNutrients, measureText } from '../../lib/itemNutrition';
 import type { FoodItem } from '../../types/log';
-import { scaleNutrients, ZERO_NUTRIENTS, type Nutrients } from '../../types/nutrition';
+import { ZERO_NUTRIENTS, type Nutrients } from '../../types/nutrition';
 import { allServingLabels, katoriPer100g, servingFor } from '../../lib/ml/servings';
 
 /**
@@ -10,57 +12,77 @@ import { allServingLabels, katoriPer100g, servingFor } from '../../lib/ml/servin
  */
 
 const r1 = (n: number) => Math.round(n * 10) / 10;
-const MAX_GRAMS = 10_000;
 
 /**
- * Whether `item.grams` is a real weight. Grams are always the stored unit, but a custom food typed in
- * "per serving" form with no serving weight stores 100 g per serving as a stand-in ("2 servings" = 200 g),
- * so that number must not be carried onto a different food.
+ * Whether `item.grams` is a real weight. Foods counted in servings or ml (`measure`) have none. An older
+ * custom food typed "per serving" with no serving weight stored 100 g per serving as a stand-in
+ * ("2 servings" = 200 g); that number is not a weight either, so it must not be carried onto a different food.
  */
 export function hasReliableGrams(item: FoodItem): boolean {
+  if (item.measure) return false;
   const p = item.portion.trim().toLowerCase();
   if (!p) return true;
   return !(/\bservings?\b/.test(p) && !/\d\s*g\)?$/.test(p));
 }
 
 export type ReplacementAmount = {
-  /** Starting amount in the amount box. */
-  grams: number;
-  /** True when the old amount can't be carried over, so the person must confirm the new one. */
+  /** Unit of the new food's amount: grams, or servings / ml when it has no weight. */
+  unit: AmountUnit;
+  /** Starting amount in the amount box, in `unit`. */
+  amount: number;
+  /** True when the old amount can't be carried over, so the person must enter the new one. */
   needsConfirm: boolean;
 };
 
-/** The old weight carries over when it is a real weight; otherwise start from the new food's serving and ask. */
+/** Where the amount box starts for a new food nobody has sized yet: its serving, 1 serving, or 100 ml. */
+function startingAmount(picked: FoodItem): number {
+  const { unit, amount } = itemAmount(picked);
+  return unit === 'serving' ? 1 : amount;
+}
+
+/**
+ * Carry the amount over only when both foods are measured the same reliable way: grams to grams, or ml to ml.
+ * A weight never becomes servings or ml (no density), servings never become grams, and one serving of the old
+ * food is not one serving of the new one; in those cases the person enters the amount.
+ */
 export function planReplacementAmount(current: FoodItem, picked: FoodItem): ReplacementAmount {
-  if (hasReliableGrams(current)) return { grams: current.grams, needsConfirm: false };
-  return { grams: picked.grams, needsConfirm: true };
+  const from = itemAmount(current);
+  const to = itemAmount(picked);
+  const same = from.unit === to.unit && (to.unit === 'g' ? hasReliableGrams(current) : to.unit === 'ml');
+  if (same) return { unit: to.unit, amount: from.amount, needsConfirm: false };
+  return { unit: to.unit, amount: startingAmount(picked), needsConfirm: true };
 }
 
-/** Portion text that matches the new weight: the food's own serving label only at exactly that weight. */
-function portionFor(picked: FoodItem, grams: number): string {
-  if (picked.portion && grams === picked.grams) return picked.portion;
-  return `${r1(grams)} g`;
+/** Portion text that matches the new amount: the food's own serving label only at exactly that weight. */
+function portionFor(picked: FoodItem, amount: number): string {
+  if (picked.measure) return measureText(picked.measure.unit, amount);
+  if (picked.portion && amount === picked.grams) return picked.portion;
+  return `${r1(amount)} g`;
 }
-
-const clampGrams = (g: number) => Math.min(Math.max(g, 1), MAX_GRAMS);
 
 /**
  * The item after replacing `current` with the food `picked` (from the search; its own id is dropped).
  * Everything that describes the food comes from `picked`, nothing from the old food. The row id stays so
- * the editor row is updated in place. `amountEdited`: the person set or confirmed the weight in the sheet.
- * A weight that was only an estimate ('low') stays flagged "check portion" unless they confirmed it.
+ * the editor row is updated in place. `amount` is in the picked food's unit and must already be valid
+ * (see lib/amount.ts); it is never clamped. Replacing a food confirms WHICH food it is, not how much:
+ * the old weight confidence is kept while the old amount carries over, and becomes 'high' only when the
+ * person typed or confirmed the amount (`amountEdited`).
  */
-export function buildReplacement(current: FoodItem, picked: FoodItem, grams: number, amountEdited = false): FoodItem {
-  const g = clampGrams(grams);
-  return {
+export function buildReplacement(current: FoodItem, picked: FoodItem, amount: number, amountEdited = false): FoodItem {
+  const { unit } = itemAmount(picked);
+  const { min, max } = AMOUNT_LIMITS[unit];
+  if (!(amount >= min && amount <= max)) throw new RangeError(`Amount ${amount} is outside ${min}-${max} ${unit}.`);
+  const next: FoodItem = {
     id: current.id,
     name: picked.name,
-    grams: g,
-    portion: portionFor(picked, g),
+    grams: picked.measure ? 0 : amount,
+    portion: portionFor(picked, amount),
     per100g: { ...ZERO_NUTRIENTS, ...picked.per100g },
     source: picked.source,
-    confidence: current.confidence === 'low' && !amountEdited ? 'low' : picked.confidence,
+    confidence: amountEdited ? 'high' : current.confidence,
   };
+  if (picked.measure) next.measure = { unit: picked.measure.unit, amount, per: { ...ZERO_NUTRIENTS, ...picked.measure.per } };
+  return next;
 }
 
 /** `items` with the one row `id` replaced; every other item is the same object. Null if the row is gone. */
@@ -79,8 +101,8 @@ export type PreviewRow = { key: 'calories' | 'protein' | 'carbs' | 'fat'; label:
 
 /** Old versus new nutrition for the amounts eaten; unrounded (the screen rounds with its usual formats). */
 export function previewReplacement(before: FoodItem, after: FoodItem): PreviewRow[] {
-  const b = scaleNutrients(before.per100g, before.grams / 100);
-  const a = scaleNutrients(after.per100g, after.grams / 100);
+  const b = itemNutrients(before);
+  const a = itemNutrients(after);
   const rows: [PreviewRow['key'], string][] = [
     ['calories', 'Calories'],
     ['protein', 'Protein'],
@@ -88,20 +110,6 @@ export function previewReplacement(before: FoodItem, after: FoodItem): PreviewRo
     ['fat', 'Fat'],
   ];
   return rows.map(([key, label]) => ({ key, label, before: b[key], after: a[key], delta: a[key] - b[key] }));
-}
-
-const joinNames = (items: FoodItem[]) => items.map((i) => i.name).join(', ').slice(0, 200);
-
-/**
- * The meal title after a food changed. A title the person wrote is kept. It counts as automatic when it is
- * empty, is the old foods' names joined (what Save uses when the title is empty), or is just the replaced
- * food's old name (a single dish).
- */
-export function retitleAfterChange(title: string, oldItems: FoodItem[], newItems: FoodItem[], oldName: string, newName: string): string {
-  const t = title.trim();
-  if (!t || t === joinNames(oldItems)) return joinNames(newItems);
-  if (t === oldName) return newName;
-  return title;
 }
 
 export type ReplaceUndo = { before: FoodItem; after: FoodItem };

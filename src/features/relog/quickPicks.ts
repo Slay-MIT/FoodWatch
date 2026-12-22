@@ -1,6 +1,7 @@
 import type { Submission } from '../../lib/submission';
 import { MEAL_LABELS, type LogEntry, type Meal } from '../../types/log';
-import { scaleNutrients, sumNutrients } from '../../types/nutrition';
+import { itemNutrients } from '../../lib/itemNutrition';
+import { sumNutrients } from '../../types/nutrition';
 
 /**
  * One-tap re-log suggestions for the Today screen and Add food: "yesterday's breakfast"
@@ -35,9 +36,10 @@ export const RECENT_DAYS = 14;
 export function mealSignature(e: LogEntry): string {
   return e.items
     .map((i) => {
-      const n = i.per100g;
+      const n = i.measure?.per ?? i.per100g;
       const label = [n.calories, n.protein, n.carbs, n.fat].map((v) => Math.round(v ?? 0)).join('/');
-      return `${i.name.trim().toLowerCase()}@${Math.round(i.grams / 5) * 5}#${label}`;
+      const amount = i.measure ? `${i.measure.amount}${i.measure.unit}` : String(Math.round(i.grams / 5) * 5);
+      return `${i.name.trim().toLowerCase()}@${amount}#${label}`;
     })
     .sort()
     .join('|');
@@ -85,7 +87,7 @@ export function relogEntries(pick: Pick<QuickPick, 'entries'>, submission: Submi
 }
 
 function calories(entries: LogEntry[]): number {
-  return sumNutrients(entries.flatMap((e) => e.items.map((i) => scaleNutrients(i.per100g, i.grams / 100)))).calories;
+  return sumNutrients(entries.flatMap((e) => e.items.map(itemNutrients))).calories;
 }
 
 const foodNames = (entries: LogEntry[]) => entries.flatMap((e) => e.items.map((i) => i.name));

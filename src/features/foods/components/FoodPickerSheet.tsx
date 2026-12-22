@@ -1,11 +1,12 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { KeyboardAvoidingView, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { parseAmount, type AmountUnit } from '../../../lib/amount';
 import { grams as fmtGrams, kcal } from '../../../lib/format';
+import { itemAmount, itemNutrients, measureText } from '../../../lib/itemNutrition';
 import type { FoodItem } from '../../../types/log';
-import { scaleNutrients } from '../../../types/nutrition';
 import { Button, Card, NumberField, radius, space, useTheme } from '../../../ui';
-import { buildReplacement, planReplacementAmount, previewReplacement } from '../replace';
+import { buildReplacement, planReplacementAmount, previewReplacement, type ReplacementAmount } from '../replace';
 import { FoodSearch } from './FoodSearch';
 
 const SOURCE_LABEL = (s: FoodItem['source']) =>
@@ -31,9 +32,18 @@ type Props = {
 export function FoodPickerSheet({ visible, current, onClose, onConfirm, onManual }: Props) {
   const t = useTheme();
   const [picked, setPicked] = useState<FoodItem>();
+  const [plan, setPlan] = useState<ReplacementAmount>();
   const [amount, setAmount] = useState('');
   const [touched, setTouched] = useState(false);
   const replacing = !!current;
+
+  // Hidden (cancelled, or closed because a save started or the draft locked): forget any half-made choice.
+  useEffect(() => {
+    if (!visible) {
+      setPicked(undefined);
+      setTouched(false);
+    }
+  }, [visible]);
 
   const close = () => {
     setPicked(undefined);
@@ -41,16 +51,25 @@ export function FoodPickerSheet({ visible, current, onClose, onConfirm, onManual
     onClose();
   };
   const choose = (item: FoodItem) => {
-    const plan = current ? planReplacementAmount(current, item) : { grams: item.grams, needsConfirm: false };
+    const p: ReplacementAmount = current ? planReplacementAmount(current, item) : { ...itemAmount(item), needsConfirm: false };
     setPicked(item);
-    setAmount(String(Math.round(plan.grams * 10) / 10));
+    setPlan(p);
+    setAmount(String(p.amount));
     setTouched(false);
   };
 
-  const g = parseFloat(amount.replace(',', '.'));
-  const needsConfirm = !!(current && picked && planReplacementAmount(current, picked).needsConfirm);
-  const valid = !!picked && g > 0 && (!needsConfirm || touched);
-  const next = picked && g > 0 ? (current ? buildReplacement(current, picked, g, touched) : { ...picked, grams: g, portion: g === picked.grams ? picked.portion : `${Math.round(g * 10) / 10} g` }) : undefined;
+  const unit: AmountUnit = plan?.unit ?? 'g';
+  const parsed = parseAmount(amount, unit);
+  const needsConfirm = !!plan?.needsConfirm;
+  const valid = !!picked && parsed.ok && (!needsConfirm || touched);
+  const next =
+    picked && parsed.ok
+      ? current
+        ? buildReplacement(current, picked, parsed.value, touched)
+        : { ...picked, ...(picked.measure ? { measure: { ...picked.measure, amount: parsed.value } } : { grams: parsed.value }), portion: parsed.value === itemAmount(picked).amount ? picked.portion : picked.measure ? measureText(picked.measure.unit, parsed.value) : `${Math.round(parsed.value * 10) / 10} g` }
+      : undefined;
+  const unitText = unit === 'serving' ? 'servings' : unit;
+  const oldAmountText = current ? current.portion || (current.measure ? measureText(current.measure.unit, current.measure.amount) : fmtGrams(current.grams)) : '';
 
   return (
     <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={close}>
@@ -73,7 +92,7 @@ export function FoodPickerSheet({ visible, current, onClose, onConfirm, onManual
                     <Text style={{ color: t.muted, fontSize: 13 }}>Replacing</Text>
                     <Text style={{ color: t.text, fontSize: 17, fontWeight: '600' }}>{current.name}</Text>
                     <Text style={{ color: t.muted }}>
-                      {fmtGrams(current.grams)} · {kcal(scaleNutrients(current.per100g, current.grams / 100).calories)} kcal
+                      {current.measure ? measureText(current.measure.unit, current.measure.amount) : fmtGrams(current.grams)} · {kcal(itemNutrients(current).calories)} kcal
                     </Text>
                   </Card>
                 ) : null}
@@ -91,28 +110,29 @@ export function FoodPickerSheet({ visible, current, onClose, onConfirm, onManual
                 <Card style={{ gap: 2 }}>
                   <Text style={{ color: t.text, fontSize: 17, fontWeight: '600' }}>{picked.name}</Text>
                   <Text style={{ color: t.muted, fontSize: 13 }}>
-                    {SOURCE_LABEL(picked.source)} · {kcal(picked.per100g.calories)} kcal · {Math.round(picked.per100g.protein * 10) / 10} g protein per 100 g
+                    {SOURCE_LABEL(picked.source)} · {kcal((picked.measure?.per ?? picked.per100g).calories)} kcal · {Math.round((picked.measure?.per ?? picked.per100g).protein * 10) / 10} g protein {picked.measure ? (picked.measure.unit === 'ml' ? 'per 100 ml' : 'per serving') : 'per 100 g'}
                   </Text>
                 </Card>
                 <NumberField
                   label="Amount"
-                  unit="g"
+                  unit={unitText}
                   value={amount}
                   onChangeText={(s) => {
                     setAmount(s);
                     setTouched(true);
                   }}
-                  accessibilityLabel="Amount in grams"
+                  error={touched && !parsed.ok ? parsed.error : undefined}
+                  accessibilityLabel={`Amount in ${unitText}`}
                 />
                 {needsConfirm ? (
                   <Text style={{ color: t.warn, fontSize: 14 }}>
-                    The old amount ({current!.portion || fmtGrams(current!.grams)}) has no reliable weight, so it was not carried over. Enter how many grams you ate.
+                    The old amount ({oldAmountText}) can't be converted to {unitText}, so it was not carried over. Enter how much you ate in {unitText}.
                   </Text>
                 ) : null}
                 {current && next ? <Comparison before={current} after={next} /> : null}
                 {!current && next ? (
                   <Text style={{ color: t.muted, fontVariant: ['tabular-nums'] }}>
-                    {kcal(scaleNutrients(next.per100g, next.grams / 100).calories)} kcal for {fmtGrams(next.grams)}
+                    {kcal(itemNutrients(next).calories)} kcal for {measureTextOrGrams(next)}
                   </Text>
                 ) : null}
               </>
@@ -137,6 +157,8 @@ export function FoodPickerSheet({ visible, current, onClose, onConfirm, onManual
     </Modal>
   );
 }
+
+const measureTextOrGrams = (i: FoodItem) => (i.measure ? measureText(i.measure.unit, i.measure.amount) : fmtGrams(i.grams));
 
 function Comparison({ before, after }: { before: FoodItem; after: FoodItem }) {
   const t = useTheme();
