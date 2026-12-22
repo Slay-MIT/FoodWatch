@@ -66,7 +66,7 @@ export default function LogFoodScreen() {
     const mine = await findMyFoodByBarcode(code);
     if (mine) {
       const { calories, protein, carbs, fat, fiber } = mine.per100g;
-      return { id: mine.id, barcode: code, name: mine.name, defaultUnit: 'g', gramsPerPiece: mine.servingGrams, per100g: { calories, protein, carbs, fat, fiber }, tags: [] };
+      return { id: mine.id, barcode: code, name: mine.name, defaultUnit: mine.basis === 'per100ml' ? 'ml' : 'g', gramsPerPiece: mine.servingGrams, servingMl: mine.servingMl, per100g: { calories, protein, carbs, fat, fiber }, tags: [] };
     }
     return lookupBarcode(code);
   };
@@ -84,6 +84,9 @@ export default function LogFoodScreen() {
       name: food.name,
       per100g: { ...ZERO_NUTRIENTS, ...food.per100g },
       servingGrams: food.gramsPerPiece,
+      servingMl: food.servingMl,
+      // Stored with the unit its numbers are per, so a drink is never read back as per 100 g.
+      basis: food.defaultUnit === 'ml' ? 'per100ml' : 'per100g',
       barcode: food.barcode,
       from: 'barcode',
       lastUsed: new Date().toISOString(),

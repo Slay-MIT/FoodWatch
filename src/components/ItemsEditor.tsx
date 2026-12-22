@@ -1,14 +1,15 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { newId } from '../lib/id';
 import { grams, kcal } from '../lib/format';
 import { AMOUNT_LIMITS, MAX_ITEM_GRAMS, parseAmount } from '../lib/amount';
-import { itemAmount, itemNutrients, withAmount } from '../lib/itemNutrition';
+import { amountLabel, itemAmount, itemNutrients, portionSummary, withAmount } from '../lib/itemNutrition';
 import type { ItemsEvent } from '../lib/mealDraft';
 import type { FoodItem, ManualSource, NutritionSource } from '../types/log';
 import { ZERO_NUTRIENTS } from '../types/nutrition';
 import { FoodPickerSheet } from '../features/foods/components/FoodPickerSheet';
+import { PortionEditor } from '../features/foods/components/PortionEditor';
 import { addFoodItem, replaceInList, undoReplacement, type ReplaceUndo } from '../features/foods/replace';
 import { useTheme } from './theme';
 
@@ -45,6 +46,8 @@ export function ItemsEditor({
   const [adding, setAdding] = useState<'closed' | 'search' | 'manual'>('closed');
   const [replacingId, setReplacingId] = useState<string>();
   const [undo, setUndo] = useState<ReplaceUndo>();
+  const [portionId, setPortionId] = useState<string>();
+  const portionItem = items.find((i) => i.id === portionId);
   const replacing = items.find((i) => i.id === replacingId);
 
   const allowed = () => !disabled && (canEdit ? canEdit() : true);
@@ -68,6 +71,11 @@ export function ItemsEditor({
 
   return (
     <View style={{ gap: 10 }}>
+      {portionSummary(items) ? (
+        <Text style={{ color: t.muted, fontSize: 13 }} accessibilityLabel={portionSummary(items)}>
+          {portionSummary(items)}
+        </Text>
+      ) : null}
       {undoable ? (
         <View style={[styles.undoBar, { backgroundColor: t.accentSoft }]}>
           <Text style={{ color: t.text, flex: 1 }} numberOfLines={2}>
@@ -94,6 +102,7 @@ export function ItemsEditor({
           locked={disabled}
           onChange={(patch) => update(it.id, patch)}
           onReplace={() => allowed() && setReplacingId(it.id)}
+          onEditPortion={() => allowed() && setPortionId(it.id)}
           onRemove={() => commit(items.filter((x) => x.id !== it.id))}
         />
       ))}
@@ -116,6 +125,16 @@ export function ItemsEditor({
           <Text style={{ color: t.accent, fontWeight: '600' }}>+ Add food</Text>
         </Pressable>
       )}
+      <PortionEditor
+        visible={!!portionItem && !disabled}
+        item={portionItem}
+        onClose={() => setPortionId(undefined)}
+        onConfirm={(next) => {
+          // Only the amount and where it came from are applied, to the row as it is now.
+          update(next.id, (it) => withAmount(it, itemAmount(next).amount, next.amountOrigin));
+          setPortionId(undefined);
+        }}
+      />
       <FoodPickerSheet
         visible={!!replacing && !disabled}
         current={replacing}
@@ -135,34 +154,20 @@ export function ItemsEditor({
   );
 }
 
-function ItemRow({ item, locked, onChange, onReplace, onRemove }: { item: FoodItem; locked: boolean; onChange: (p: (it: FoodItem) => FoodItem) => void; onReplace: () => void; onRemove: () => void }) {
+function ItemRow({ item, locked, onChange, onReplace, onEditPortion, onRemove }: { item: FoodItem; locked: boolean; onChange: (p: (it: FoodItem) => FoodItem) => void; onReplace: () => void; onEditPortion: () => void; onRemove: () => void }) {
   const t = useTheme();
   const n = itemNutrients(item);
   const { unit, amount } = itemAmount(item);
-  const unitLabel = unit === 'serving' ? 'servings' : unit;
-  const [amountText, setAmountText] = useState(String(amount));
-  const [error, setError] = useState<string>();
   const [renaming, setRenaming] = useState(false);
-  // Follow an amount set from outside this box (e.g. the Small / Medium / Large picker),
-  // but leave it alone while the person is typing a value that already matches.
-  useEffect(() => {
-    setAmountText((text) => {
-      const p = parseAmount(text, unit);
-      return p.ok && p.value === amount ? text : String(amount);
-    });
-  }, [amount, unit]);
 
-  const set = (value: number) => {
-    setError(undefined);
-    setAmountText(String(value));
-    onChange((it) => withAmount(it, value));
-  };
+  // The +/- buttons set an exact amount (a typed one goes through the portion editor).
   const step = (dir: 1 | -1) => {
     const size = unit === 'serving' ? 0.5 : amount >= 50 ? 10 : 5;
     const raw = amount + dir * size;
     const next = unit === 'serving' ? Math.round(raw * 10) / 10 : Math.round(raw);
     const { min, max } = AMOUNT_LIMITS[unit];
-    set(Math.min(Math.max(next, min), max));
+    const value = Math.min(Math.max(next, min), max);
+    onChange((it) => withAmount(it, value, 'entered'));
   };
 
   return (
@@ -200,41 +205,27 @@ function ItemRow({ item, locked, onChange, onReplace, onRemove }: { item: FoodIt
         <Text style={{ color: t.danger, fontSize: 13 }}>No nutrition found: replace it with a food from the list</Text>
       ) : (
         <Text style={{ color: t.muted, fontSize: 13 }}>
-          {item.portion ? `${item.portion} · ` : ''}
-          {sourceLabel(item.source)}
+          {amountLabel(item)} · {sourceLabel(item.source)}
           {item.confidence === 'low' ? ' · check portion' : ''}
         </Text>
       )}
       <View style={styles.rowBottom}>
         <View style={styles.stepper}>
           <StepButton label="−" onPress={() => step(-1)} />
-          <TextInput
-            value={amountText}
-            editable={!locked}
-            onEndEditing={() => setAmountText(String(amount))}
-            onChangeText={(s) => {
-              setAmountText(s);
-              const p = parseAmount(s, unit);
-              if (p.ok) {
-                setError(undefined);
-                onChange((it) => withAmount(it, p.value));
-              } else {
-                setError(`Not changed. ${p.error}`);
-              }
-            }}
-            keyboardType="decimal-pad"
-            style={[styles.gramsInput, { color: t.text, borderColor: error ? t.danger : t.border }]}
-            accessibilityLabel={unit === 'g' ? 'Grams' : unit === 'ml' ? 'Millilitres' : 'Servings'}
-          />
-          <Text style={{ color: t.muted }}>{unitLabel === 'servings' ? 'servings' : unitLabel}</Text>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`Amount ${unit === 'serving' ? amount + ' servings' : amount + ' ' + unit}. Edit portion`}
+            onPress={onEditPortion}
+            disabled={locked}
+            style={[styles.gramsInput, { borderColor: t.border }]}
+          >
+            <Text style={{ color: t.text, fontVariant: ['tabular-nums'] }}>
+              {Math.round(amount * 100) / 100} {unit === 'serving' ? 'servings' : unit}
+            </Text>
+          </Pressable>
           <StepButton label="+" onPress={() => step(1)} />
         </View>
       </View>
-      {error ? (
-        <Text style={{ color: t.danger, fontSize: 13 }} accessibilityLiveRegion="polite">
-          {error}
-        </Text>
-      ) : null}
       <Text style={{ color: t.muted, fontSize: 13, fontVariant: ['tabular-nums'] }}>
         Protein {grams(n.protein)} · Carbs {grams(n.carbs)} · Fat {grams(n.fat)}
       </Text>
@@ -346,7 +337,7 @@ const styles = StyleSheet.create({
   rowBottom: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 4 },
   stepper: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   stepBtn: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
-  gramsInput: { minWidth: 56, borderWidth: 1, borderRadius: 8, paddingVertical: 4, paddingHorizontal: 8, textAlign: 'center', fontVariant: ['tabular-nums'] },
+  gramsInput: { minWidth: 88, minHeight: 44, borderWidth: 1, borderRadius: 8, paddingHorizontal: 8, alignItems: 'center', justifyContent: 'center' },
   input: { borderWidth: 1, borderRadius: 8, paddingVertical: 8, paddingHorizontal: 10, fontSize: 16 },
   addBtn: { borderWidth: 1, borderStyle: 'dashed', borderRadius: 14, padding: 14, alignItems: 'center' },
 });

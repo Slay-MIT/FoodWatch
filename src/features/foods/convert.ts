@@ -1,5 +1,6 @@
 import { newId } from '../../lib/id';
-import type { FoodItem, ManualSource } from '../../types/log';
+import { portionText } from '../../lib/itemNutrition';
+import type { AmountOrigin, FoodItem, ManualSource, ServingRef } from '../../types/log';
 import { ZERO_NUTRIENTS, type Nutrients, type NutritionFacts } from '../../types/nutrition';
 
 /**
@@ -20,6 +21,8 @@ export type MyFood = {
    * never guessed (they are treated as per 100 g, as they always were).
    */
   basis?: FoodBasis;
+  /** One serving in ml, for a food measured by volume (a package label's serving). */
+  servingMl?: number;
   /** EAN/UPC code, so scanning the same package again finds this food offline. */
   barcode?: string;
   from: 'custom' | 'barcode';
@@ -89,7 +92,7 @@ export function customFoodToItem(input: CustomFoodInput): { item: FoodItem; per1
   const source = { kind: 'manual', from: 'custom' } as const;
   if (input.basis === '100g') {
     return {
-      item: { id: newId(), name, grams: amount, portion: `${r1(amount)} g`, per100g: values, source, confidence: 'high' },
+      item: { id: newId(), name, grams: amount, portion: `${r1(amount)} g`, per100g: values, source, confidence: 'high', amountOrigin: 'entered' },
       per100g: values,
       servingGrams: input.servingGrams && input.servingGrams > 0 ? input.servingGrams : undefined,
       basis: 'per100g',
@@ -98,7 +101,7 @@ export function customFoodToItem(input: CustomFoodInput): { item: FoodItem; per1
   const sg = input.servingGrams && input.servingGrams > 0 ? input.servingGrams : undefined;
   if (!sg) {
     return {
-      item: { id: newId(), name, grams: 0, portion: plural(amount, 'serving'), per100g: ZERO_NUTRIENTS, source, confidence: 'high', measure: { unit: 'serving', amount, per: values } },
+      item: { id: newId(), name, grams: 0, portion: plural(amount, 'serving'), per100g: ZERO_NUTRIENTS, source, confidence: 'high', measure: { unit: 'serving', amount, per: values }, amountOrigin: 'entered' },
       per100g: values,
       servingGrams: undefined,
       basis: 'serving',
@@ -106,7 +109,17 @@ export function customFoodToItem(input: CustomFoodInput): { item: FoodItem; per1
   }
   const per100g = scale(values, 100 / sg);
   return {
-    item: { id: newId(), name, grams: amount * sg, portion: `${plural(amount, 'serving')} (${r1(amount * sg)} g)`, per100g, source, confidence: 'high' },
+    item: {
+      id: newId(),
+      name,
+      grams: amount * sg,
+      portion: `${plural(amount, 'serving')} (${r1(amount * sg)} g)`,
+      per100g,
+      source,
+      confidence: 'high',
+      amountOrigin: 'entered',
+      serving: { label: '1 serving', amount: sg, unit: 'g', from: 'saved' },
+    },
     per100g,
     servingGrams: sg,
     basis: 'serving',
@@ -115,31 +128,61 @@ export function customFoodToItem(input: CustomFoodInput): { item: FoodItem; per1
 
 /**
  * A log item for a food picked from a list (saved, built-in, barcode, pantry, USDA).
- * A food of unknown serving weight starts at 1 serving and one by volume at 100 ml; neither gets a weight.
+ * The starting amount is the food's own documented serving when it has one (origin: database, saved or
+ * package serving); otherwise a default nobody sized (100 g, 100 ml, or 1 serving of unknown weight),
+ * which is marked as an unverified fallback. No weight is ever invented for a serving or a volume.
  */
 export function itemFromFood(
-  food: { name: string; per100g: NutritionFacts | Nutrients; servingGrams?: number; servingLabel?: string; basis?: FoodBasis },
+  food: {
+    name: string;
+    per100g: NutritionFacts | Nutrients;
+    servingGrams?: number;
+    servingMl?: number;
+    servingLabel?: string;
+    basis?: FoodBasis;
+    servingFrom?: ServingRef['from'];
+    sizes?: boolean;
+  },
   source: FoodItem['source'],
 ): FoodItem {
   const per = { ...ZERO_NUTRIENTS, ...food.per100g };
   const kind = quantityKind(food);
   const confidence = source.kind === 'usda' || source.kind === 'manual' ? 'high' : 'medium';
-  if (kind === 'serving-unknown' || kind === 'per100ml') {
-    const unit = kind === 'per100ml' ? 'ml' : 'serving';
-    const amount = unit === 'ml' ? 100 : 1;
-    return { id: newId(), name: food.name, grams: 0, portion: unit === 'ml' ? '100 ml' : '1 serving', per100g: ZERO_NUTRIENTS, source, confidence, measure: { unit, amount, per } };
+  const from = food.servingFrom ?? (source.kind === 'usda' ? 'usda' : source.kind === 'katori' ? 'katori' : 'catalog');
+  const originOf = (f: ServingRef['from']): AmountOrigin => (f === 'saved' ? 'saved' : f === 'package' ? 'package' : f === 'pantry' ? 'saved' : 'standard');
+  let item: FoodItem;
+  if (kind === 'serving-unknown') {
+    item = { id: newId(), name: food.name, grams: 0, portion: '', per100g: ZERO_NUTRIENTS, source, confidence, measure: { unit: 'serving', amount: 1, per }, amountOrigin: 'saved' };
+  } else if (kind === 'per100ml') {
+    const ml = food.servingMl && food.servingMl > 0 ? food.servingMl : undefined;
+    item = {
+      id: newId(),
+      name: food.name,
+      grams: 0,
+      portion: '',
+      per100g: ZERO_NUTRIENTS,
+      source,
+      confidence,
+      measure: { unit: 'ml', amount: ml ?? 100, per },
+      amountOrigin: ml ? originOf(from) : 'fallback',
+      ...(ml ? { serving: { label: food.servingLabel ?? '1 serving', amount: ml, unit: 'ml' as const, from } } : {}),
+    };
+  } else {
+    const g = food.servingGrams && food.servingGrams > 0 ? food.servingGrams : undefined;
+    item = {
+      id: newId(),
+      name: food.name,
+      grams: g ?? 100,
+      portion: '',
+      per100g: per,
+      source,
+      confidence,
+      amountOrigin: g ? originOf(from) : 'fallback',
+      ...(g ? { serving: { label: food.servingLabel ?? '1 serving', amount: g, unit: 'g' as const, from, ...(food.sizes ? { sizes: true } : {}) } } : {}),
+    };
   }
-  const grams = food.servingGrams && food.servingGrams > 0 ? food.servingGrams : 100;
-  const label = food.servingGrams && food.servingLabel ? food.servingLabel : '1 serving';
-  return {
-    id: newId(),
-    name: food.name,
-    grams,
-    portion: food.servingGrams ? `${label} (${r1(grams)} g)` : '',
-    per100g: per,
-    source,
-    confidence,
-  };
+  item.portion = portionText(item);
+  return item;
 }
 
 /** Values over 900 kcal per 100 g are almost impossible (pure fat is ~900), so the serving size is likely wrong. */

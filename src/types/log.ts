@@ -27,6 +27,29 @@ export type ManualSource = 'custom' | 'catalog' | 'barcode' | 'pantry';
  */
 export type Measure = { unit: 'serving' | 'ml'; amount: number; per: Nutrients };
 
+/**
+ * Where an amount came from, kept apart from which food it is. Choosing a food never confirms its weight.
+ *  ai-photo   the photo model's guess of the weight       standard  a database standard serving (USDA, Katori, built-in list)
+ *  fallback   a default nobody sized (100 g, or the dish's typical serving); unverified
+ *  saved      the serving saved with a custom food         package   the serving printed on the package
+ *  entered    typed by the person                          confirmed the person checked an estimate and kept it
+ *  measured   weighed or measured by the person            converted a known unit conversion (servings of a known weight)
+ *  adjusted   an estimate scaled to a total weight         carried   a weight carried over from a food that was replaced
+ * No numeric confidence is stored. Absent on items saved before this existed: their origin is unknown and not guessed.
+ */
+export type AmountOrigin = 'ai-photo' | 'standard' | 'fallback' | 'saved' | 'package' | 'entered' | 'confirmed' | 'measured' | 'converted' | 'adjusted' | 'carried';
+
+/** A documented serving of this food (from the database, a label, the pantry or the person), the only source of serving units. */
+export type ServingRef = {
+  label: string;
+  /** Size of one serving, in `unit`. */
+  amount: number;
+  unit: 'g' | 'ml';
+  from: 'usda' | 'katori' | 'catalog' | 'saved' | 'package' | 'pantry';
+  /** The database also has Small / Medium / Large versions of this serving. */
+  sizes?: boolean;
+};
+
 /** One food on the log, e.g. "Grilled chicken breast, 150 g". */
 export type FoodItem = {
   id: string;
@@ -39,6 +62,10 @@ export type FoodItem = {
   confidence: 'low' | 'medium' | 'high';
   /** Set only when the amount is not a weight (see Measure). Absent on every ordinary, gram-based food. */
   measure?: Measure;
+  /** Where `grams` (or the measure amount) came from. See AmountOrigin. */
+  amountOrigin?: AmountOrigin;
+  /** The serving this food is known to have; the only unit besides g or ml that may be offered. */
+  serving?: ServingRef;
 };
 
 /** One logged photo or manual entry, holding one or more foods. */

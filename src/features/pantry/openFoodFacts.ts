@@ -4,10 +4,14 @@ import { guessTags } from './foodCatalog';
 
 /**
  * Packaged-food lookup by barcode in Open Food Facts (free, no key, community data).
- * Nutrition is per 100 g as printed on the label.
+ * Checked against the live API: the `_100g` nutriments are per 100 g for solids and per 100 ml for liquids
+ * (Coca-Cola: energy-kcal_100g 44 with product_quantity 330 and unit ml), so the suffix alone does not say
+ * grams. `serving_quantity` and `product_quantity` are in the unit given next to them (g or ml). Mass and
+ * volume are kept apart: a volume is never turned into grams (no density), and a serving whose unit does
+ * not match the nutrition basis is dropped rather than converted.
  */
 const BASE = 'https://world.openfoodfacts.org/api/v2/product/';
-const FIELDS = 'product_name,brands,nutriments,serving_quantity,product_quantity,product_quantity_unit';
+const FIELDS = 'product_name,brands,nutriments,serving_quantity,serving_quantity_unit,product_quantity,product_quantity_unit';
 
 type OffNutriments = Record<string, number | string | undefined>;
 export type OffResponse = {
@@ -17,6 +21,7 @@ export type OffResponse = {
     brands?: string;
     nutriments?: OffNutriments;
     serving_quantity?: number | string;
+    serving_quantity_unit?: string;
     product_quantity?: number | string;
     product_quantity_unit?: string;
   };
@@ -24,8 +29,12 @@ export type OffResponse = {
 
 export type BarcodeFood = CatalogFood & {
   barcode: string;
-  /** Package size in g or ml, when the database has it. */
+  /** Package size in g, when the database gives it in grams. */
   packageGrams?: number;
+  /** Package size in ml, when the database gives it in ml (a liquid; never converted to grams). */
+  packageMl?: number;
+  /** One serving in ml, for a product whose nutrition is per 100 ml. */
+  servingMl?: number;
 };
 
 const n = (v: unknown): number | undefined => {
@@ -51,7 +60,20 @@ export function parseOffProduct(code: string, body: OffResponse): BarcodeFood | 
   const title = (p.product_name ?? '').trim() || 'Scanned product';
   const brand = (p.brands ?? '').split(',')[0]?.trim();
   const name = brand && !title.toLowerCase().includes(brand.toLowerCase()) ? `${title} (${brand})` : title;
-  const unit = (p.product_quantity_unit ?? 'g').toLowerCase() === 'ml' ? 'ml' : 'g';
+  const unitOf = (u: unknown): 'g' | 'ml' | undefined => {
+    const x = typeof u === 'string' ? u.trim().toLowerCase() : '';
+    return x === 'g' || x === 'ml' ? x : undefined;
+  };
+  const packUnit = unitOf(p.product_quantity_unit);
+  // Per 100 ml when the label's quantities are in ml; otherwise per 100 g, as before (also when no unit is given).
+  const unit = packUnit ?? unitOf(p.serving_quantity_unit) ?? 'g';
+  const servUnit = unitOf(p.serving_quantity_unit) ?? unit;
+  const positive = (v: unknown) => {
+    const x = n(v);
+    return x !== undefined && x > 0 ? x : undefined;
+  };
+  const serving = servUnit === unit ? positive(p.serving_quantity) : undefined; // a serving in the other unit can't be converted
+  const pack = positive(p.product_quantity);
   const r1 = (x: number) => Math.round(x * 10) / 10;
 
   return {
@@ -59,8 +81,10 @@ export function parseOffProduct(code: string, body: OffResponse): BarcodeFood | 
     barcode: code,
     name,
     defaultUnit: unit,
-    gramsPerPiece: n(p.serving_quantity),
-    packageGrams: n(p.product_quantity),
+    gramsPerPiece: unit === 'g' ? serving : undefined,
+    servingMl: unit === 'ml' ? serving : undefined,
+    packageGrams: packUnit !== 'ml' ? pack : undefined,
+    packageMl: packUnit === 'ml' ? pack : undefined,
     per100g: {
       calories: Math.round(calories),
       protein: r1(protein),
