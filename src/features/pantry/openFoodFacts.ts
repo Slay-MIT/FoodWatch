@@ -35,6 +35,8 @@ export type BarcodeFood = CatalogFood & {
   packageMl?: number;
   /** One serving in ml, for a product whose nutrition is per 100 ml. */
   servingMl?: number;
+  /** A saved food whose numbers are for one serving of unknown weight: it has no per 100 g values. */
+  servingOnly?: boolean;
 };
 
 const n = (v: unknown): number | undefined => {
@@ -42,10 +44,16 @@ const n = (v: unknown): number | undefined => {
   return typeof x === 'number' && Number.isFinite(x) ? x : undefined;
 };
 
-/** Turn an Open Food Facts response into a pantry food, or null if it lacks the basics. */
-export function parseOffProduct(code: string, body: OffResponse): BarcodeFood | null {
+/** What a lookup learned about a code. "Not found" and "found without usable nutrition" are different advice. */
+export type LookupOutcome =
+  | { kind: 'found'; food: BarcodeFood }
+  | { kind: 'notFound' }
+  | { kind: 'incomplete'; name?: string };
+
+/** Classify an Open Food Facts response: a pantry food, no such product, or a product without basic nutrition. */
+export function classifyOffProduct(code: string, body: OffResponse): LookupOutcome {
   const p = body.product;
-  if (body.status !== 1 || !p) return null;
+  if (body.status !== 1 || !p) return { kind: 'notFound' };
   const nm = p.nutriments ?? {};
   let calories = n(nm['energy-kcal_100g']);
   if (calories === undefined) {
@@ -55,7 +63,9 @@ export function parseOffProduct(code: string, body: OffResponse): BarcodeFood | 
   const protein = n(nm['proteins_100g']);
   const carbs = n(nm['carbohydrates_100g']);
   const fat = n(nm['fat_100g']);
-  if (calories === undefined || protein === undefined || carbs === undefined || fat === undefined) return null;
+  if (calories === undefined || protein === undefined || carbs === undefined || fat === undefined) {
+    return { kind: 'incomplete', name: (p.product_name ?? '').trim() || undefined };
+  }
 
   const title = (p.product_name ?? '').trim() || 'Scanned product';
   const brand = (p.brands ?? '').split(',')[0]?.trim();
@@ -76,7 +86,7 @@ export function parseOffProduct(code: string, body: OffResponse): BarcodeFood | 
   const pack = positive(p.product_quantity);
   const r1 = (x: number) => Math.round(x * 10) / 10;
 
-  return {
+  const food: BarcodeFood = {
     id: `off-${code}`,
     barcode: code,
     name,
@@ -94,22 +104,37 @@ export function parseOffProduct(code: string, body: OffResponse): BarcodeFood | 
     },
     tags: guessTags(title),
   };
+  return { kind: 'found', food };
 }
+
+/** Turn an Open Food Facts response into a pantry food, or null if it lacks the basics. */
+export function parseOffProduct(code: string, body: OffResponse): BarcodeFood | null {
+  const r = classifyOffProduct(code, body);
+  return r.kind === 'found' ? r.food : null;
+}
+
+export type LookupFailure = 'offline' | 'timeout' | 'server';
 
 /** Open Food Facts couldn't be reached (offline, timeout, server error): not the same as "no such product". */
 export class LookupUnavailableError extends Error {
-  constructor() {
-    super("Couldn't reach Open Food Facts. Check your internet connection and scan again.");
+  constructor(public readonly reason: LookupFailure = 'offline') {
+    super(
+      reason === 'timeout'
+        ? 'Open Food Facts took too long to answer. Try again.'
+        : reason === 'server'
+          ? 'Open Food Facts is having problems right now. Try again in a moment.'
+          : "Couldn't reach Open Food Facts. Check your internet connection and try again.",
+    );
   }
 }
 
 /**
- * The product for a barcode, or null when Open Food Facts doesn't have it (or lacks its
- * nutrition). Throws LookupUnavailableError when the lookup itself failed.
+ * What Open Food Facts knows about a code. Throws LookupUnavailableError (with a reason)
+ * when the lookup itself failed, so callers can keep the code and offer a retry.
  */
-export async function lookupBarcode(code: string): Promise<BarcodeFood | null> {
+export async function lookupBarcodeOutcome(code: string): Promise<LookupOutcome> {
   // Barcodes are digits only (EAN/UPC); refuse anything else before it reaches a URL.
-  if (!/^\d{6,14}$/.test(code)) return null;
+  if (!/^\d{6,14}$/.test(code)) return { kind: 'notFound' };
   let body: OffResponse;
   try {
     const res = await secureFetch(`${BASE}${encodeURIComponent(code)}.json?fields=${FIELDS}`, {
@@ -117,11 +142,21 @@ export async function lookupBarcode(code: string): Promise<BarcodeFood | null> {
       // Open Food Facts asks apps to identify themselves.
       headers: { 'User-Agent': 'FoodWatch/1.0 (iOS app)' },
     });
-    if (res.status === 404) return null; // unknown product
-    if (!res.ok) throw new LookupUnavailableError();
+    if (res.status === 404) return { kind: 'notFound' }; // unknown product
+    if (!res.ok) throw new LookupUnavailableError('server');
     body = (await res.json()) as OffResponse;
   } catch (e) {
-    throw e instanceof LookupUnavailableError ? e : new LookupUnavailableError();
+    if (e instanceof LookupUnavailableError) throw e;
+    throw new LookupUnavailableError(e instanceof Error && e.name === 'AbortError' ? 'timeout' : 'offline');
   }
-  return parseOffProduct(code, body);
+  return classifyOffProduct(code, body);
+}
+
+/**
+ * The product for a barcode, or null when Open Food Facts doesn't have it (or lacks its
+ * nutrition). Throws LookupUnavailableError when the lookup itself failed.
+ */
+export async function lookupBarcode(code: string): Promise<BarcodeFood | null> {
+  const r = await lookupBarcodeOutcome(code);
+  return r.kind === 'found' ? r.food : null;
 }

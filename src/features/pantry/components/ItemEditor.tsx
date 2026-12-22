@@ -16,7 +16,12 @@ import { searchFoodDatabase } from '../appBridge';
 import { guessTags, searchCatalog, type CatalogFood } from '../foodCatalog';
 import { addPantryItem, itemFromCatalog, removePantryItem, updatePantryItem } from '../pantryStore';
 import type { FoodTag, NutritionFacts, PantryItem, Unit } from '../types';
-import type { BarcodeFood } from '../openFoodFacts';
+import { lookupBarcodeOutcome, type BarcodeFood } from '../openFoodFacts';
+import { lookupSavedFirst } from '../../foods/barcodeLookup';
+import { saveMyFood, findMyFoodByBarcode } from '../../foods/myFoods';
+import { trySaveMyFood } from '../../foods/convert';
+import { newId } from '../../../lib/id';
+import { ZERO_NUTRIENTS } from '../../../types/nutrition';
 import { BarcodeScanner } from './BarcodeScanner';
 import * as ImagePicker from 'expo-image-picker';
 import { canRecognizeText, recognizeText } from '../../../lib/ml/runner';
@@ -96,6 +101,7 @@ export function ItemEditor({ visible, item, onClose }: { visible: boolean; item?
         return;
       }
       setPicked(null);
+      setUnit(parsed.unit); // a label per 100 ml is a drink stocked in ml, never grams
       setManual({
         calories: String(parsed.per100g.calories),
         protein: String(parsed.per100g.protein),
@@ -105,8 +111,8 @@ export function ItemEditor({ visible, item, onClose }: { visible: boolean; item?
       });
       setLabelNote(
         parsed.basis === 'serving'
-          ? `Read from the label and converted from a ${parsed.servingGrams} g serving to per 100 g. Check the numbers.`
-          : 'Read from the label (per 100 g). Check the numbers.',
+          ? `Read from the label and converted from a ${parsed.servingGrams} ${parsed.unit} serving to per 100 ${parsed.unit}. Check the numbers.`
+          : `Read from the label (per 100 ${parsed.unit}). Check the numbers.`,
       );
     } catch {
       Alert.alert("Couldn't read the label", 'Type the values instead.');
@@ -124,6 +130,7 @@ export function ItemEditor({ visible, item, onClose }: { visible: boolean; item?
     setExpiry(item?.expiresOn ? 'keep' : 'none');
     setManual({ calories: '', protein: '', carbs: '', fat: '', fiber: '' });
     setLabelNote(null);
+    setPendingBarcode(null);
   }, [visible, item]);
 
   const matches = useMemo(() => (picked || item ? [] : searchCatalog(name, 6)), [name, picked, item]);
@@ -148,10 +155,21 @@ export function ItemEditor({ visible, item, onClose }: { visible: boolean; item?
   };
 
   const [scanning, setScanning] = useState(false);
+  // A barcode that no database knew: saved with the typed food, so scanning it next time finds it.
+  const [pendingBarcode, setPendingBarcode] = useState<string | null>(null);
+  const lookup = (code: string) => lookupSavedFirst(code, { findMine: findMyFoodByBarcode, remote: lookupBarcodeOutcome });
   const onScanned = (food: BarcodeFood) => {
     setScanning(false);
+    setPendingBarcode(null);
+    if (food.servingOnly) {
+      // Its numbers are per serving of unknown weight; a pantry stock is counted by weight or volume.
+      Alert.alert('Not stocked by weight', `${food.name} is saved per serving, with no weight or volume, so it can't be tracked in the pantry. You can still log it in a meal.`);
+      return;
+    }
     pick(food);
-    if (food.packageGrams) setQuantity(String(food.packageGrams));
+    // The package is only used in the unit the food's numbers use: ml for a drink, g otherwise.
+    const pack = food.defaultUnit === 'ml' ? food.packageMl : food.packageGrams;
+    if (pack) setQuantity(String(pack));
     if (food.tags.length === 0) setRole('protein');
   };
 
@@ -200,6 +218,19 @@ export function ItemEditor({ visible, item, onClose }: { visible: boolean; item?
         tags: [role],
         expiresOn,
       });
+      if (pendingBarcode) {
+        // Best effort: the pantry item is already saved, and a saved-food conflict must not undo it.
+        await trySaveMyFood(saveMyFood, {
+          id: newId(),
+          name: name.trim(),
+          per100g: { ...ZERO_NUTRIENTS, ...per100g },
+          // Typed per 100 g or per 100 ml, as the pantry unit says; saved with that basis so it scans back correctly.
+          basis: unit === 'ml' ? 'per100ml' : 'per100g',
+          barcode: pendingBarcode,
+          from: 'barcode',
+          lastUsed: new Date().toISOString(),
+        }).catch(() => {});
+      }
     }
   };
 
@@ -340,7 +371,25 @@ export function ItemEditor({ visible, item, onClose }: { visible: boolean; item?
           )}
         </ScrollView>
       </KeyboardAvoidingView>
-      <BarcodeScanner visible={scanning} onFound={onScanned} onClose={() => setScanning(false)} />
+      <BarcodeScanner
+        visible={scanning}
+        lookup={lookup}
+        onFound={onScanned}
+        onClose={() => setScanning(false)}
+        onScanLabel={() => {
+          // No barcode was read, so none is kept.
+          setScanning(false);
+          setPendingBarcode(null);
+          setLabelNote('Tap "Photo of label" to read the nutrition label, or type the values.');
+        }}
+        onNotFound={(code, options) => {
+          // This form is the custom entry: keep the code, prefill what is known, and let the user type or photograph the label.
+          setScanning(false);
+          setPendingBarcode(code);
+          if (options.name) setName(options.name);
+          setLabelNote(options.label ? 'Tap "Photo of label" to read the nutrition label, or type the values.' : `Barcode ${code} has no usable nutrition data. Type the values.`);
+        }}
+      />
     </Modal>
   );
 }

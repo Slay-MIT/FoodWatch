@@ -1,5 +1,6 @@
 import { newId } from '../../lib/id';
 import { portionText } from '../../lib/itemNutrition';
+import { barcodeKey } from '../pantry/barcode';
 import type { AmountOrigin, FoodItem, ManualSource, ServingRef } from '../../types/log';
 import { ZERO_NUTRIENTS, type Nutrients, type NutritionFacts } from '../../types/nutrition';
 
@@ -55,9 +56,11 @@ export function quantityKind(food: { basis?: FoodBasis; servingGrams?: number })
 export type CustomFoodInput = {
   name: string;
   /** Whether the numbers are for one serving (as on most US labels) or for 100 g. */
-  basis: 'serving' | '100g';
+  basis: 'serving' | '100g' | '100ml';
   /** Grams in one serving. Optional for 'serving': without it we can't scale by weight. */
   servingGrams?: number;
+  /** Millilitres in one serving, for a '100ml' food. */
+  servingMl?: number;
   /** Servings eaten (basis 'serving') or grams eaten (basis '100g'). */
   amount: number;
   values: Partial<Nutrients>;
@@ -88,11 +91,29 @@ const plural = (n: number, word: string) => `${r1(n)} ${word}${n === 1 ? '' : 's
  * its grams are 0, so no weight is invented (1 serving = the typed values, 2 servings = double).
  * The saved food then has basis 'serving' and its `per100g` field holds the per-serving values.
  */
-export function customFoodToItem(input: CustomFoodInput): { item: FoodItem; per100g: Nutrients; servingGrams?: number; basis: FoodBasis } {
+export function customFoodToItem(input: CustomFoodInput): { item: FoodItem; per100g: Nutrients; servingGrams?: number; servingMl?: number; basis: FoodBasis } {
   const values = cleanValues(input.values);
   const amount = input.amount > 0 ? input.amount : 1;
   const name = input.name.trim();
   const source = { kind: 'manual', from: 'custom' } as const;
+  if (input.basis === '100ml') {
+    // A drink's numbers stay per 100 ml and its amount stays in ml: no density, never read as per 100 g.
+    const ml = input.servingMl && input.servingMl > 0 ? input.servingMl : undefined;
+    const item: FoodItem = {
+      id: newId(),
+      name,
+      grams: 0,
+      portion: '',
+      per100g: ZERO_NUTRIENTS,
+      source,
+      confidence: 'high',
+      measure: { unit: 'ml', amount, per: values },
+      amountOrigin: 'entered',
+      ...(ml ? { serving: { label: '1 serving', amount: ml, unit: 'ml' as const, from: 'saved' as const } } : {}),
+    };
+    item.portion = portionText(item);
+    return { item, per100g: values, servingMl: ml, basis: 'per100ml' };
+  }
   if (input.basis === '100g') {
     return {
       item: { id: newId(), name, grams: amount, portion: `${r1(amount)} g`, per100g: values, source, confidence: 'high', amountOrigin: 'entered' },
@@ -226,6 +247,15 @@ export function searchMyFoods(foods: MyFood[], query: string, limit = 8): MyFood
 export function cleanBarcode(code: string | undefined | null): string | undefined {
   const c = typeof code === 'string' ? code.trim() : '';
   return c || undefined;
+}
+
+/**
+ * The saved food for a scanned or typed code. Unlike saving (exact text, FW03), looking up treats a UPC-A and
+ * its EAN-13 spelling with a leading zero as one product, because iOS reports UPC-A that way.
+ */
+export function findFoodByBarcode(list: MyFood[], code: string | undefined | null): MyFood | undefined {
+  const want = barcodeKey(code);
+  return want ? list.find((f) => barcodeKey(f.barcode) === want) : undefined;
 }
 
 const normName = (n: string) => n.trim().toLowerCase().replace(/\s+/g, ' ');
