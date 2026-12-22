@@ -140,6 +140,8 @@ export function CustomFoodForm({
         setServingGrams(show(parsed.servingGrams));
         setAmount(show(parsed.servingGrams));
       } else {
+        // No serving in the basis unit: nothing from a previous label or food stays behind.
+        setServingGrams('');
         setAmount('100');
       }
       setNote(

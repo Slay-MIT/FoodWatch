@@ -83,7 +83,8 @@ const originOfServing = (from: ServingRef['from']): AmountOrigin => (from === 's
 export function portionOrigin(prev: FoodItem, native: number, input: PortionInput, unit: AmountUnit, weighed: boolean): AmountOrigin | undefined {
   if (weighed) return 'measured';
   const was = prev.amountOrigin;
-  if (native === itemAmount(prev).amount) return was === 'entered' || was === 'measured' || was === 'confirmed' ? was : 'confirmed';
+  // The editor starts with "weighed" on for a measured amount, so reaching here with it off means the person turned it off.
+  if (native === itemAmount(prev).amount) return was === 'entered' || was === 'confirmed' || (was === 'measured' && weighed) ? was : 'confirmed';
   if (input === 'package') return 'package';
   if (input === 'quick' || input === 'size') return prev.serving ? originOfServing(prev.serving.from) : 'entered';
   if (input === 'typed' && unit === 'serving') return 'converted';

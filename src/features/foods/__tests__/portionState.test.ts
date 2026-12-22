@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { itemNutrients, withAmount } from '../../../lib/itemNutrition';
+import { itemAmount, itemNutrients, withAmount } from '../../../lib/itemNutrition';
 import { parseDayChecked } from '../../../lib/security/validate';
 import type { FoodItem, LogEntry } from '../../../types/log';
 import { ZERO_NUTRIENTS } from '../../../types/nutrition';
@@ -146,4 +146,26 @@ test('F4. the package survives save, reopen and a replacement kept offline', () 
   (bad.items[0] as { package: unknown }).package = { amount: -5, unit: 'oz' };
   assert.equal(parseDayChecked(JSON.stringify([bad])).entries[0].items[0].package, undefined);
   assert.equal(buildReplacement(entry.items[0], item, 100, true).package?.amount, 330);
+});
+
+test('I1. switching "weighed" off or on without changing the amount overrides the origin and keeps the numbers', () => {
+  const measured = withAmount(bread(), 120, 'measured');
+  const off = setWeighed(initPortion(measured), false);
+  const out = portionResult(off, measured)!;
+  assert.equal(out.amountOrigin, 'confirmed');
+  assert.equal(itemAmount(out).amount, 120);
+  assert.equal(itemNutrients(out).calories, itemNutrients(measured).calories);
+  // Untouched, it stays measured.
+  assert.equal(portionResult(initPortion(measured), measured)!.amountOrigin, 'measured');
+  // On again for an unmeasured amount.
+  const entered = withAmount(bread(), 120, 'entered');
+  const on = portionResult(setWeighed(initPortion(entered), true), entered)!;
+  assert.equal(on.amountOrigin, 'measured');
+  assert.equal(itemAmount(on).amount, 120);
+  // Changed by typing or a preset: no longer measured, even with the switch left alone.
+  assert.equal(portionResult(typeAmount(initPortion(measured), measured, '130'), measured)!.amountOrigin, 'entered');
+  const sized = { ...measured, serving: { ...bread().serving!, sizes: true } };
+  assert.equal(portionResult(pickAmount(initPortion(sized), sized, 42, 'size'), sized)!.amountOrigin, 'standard');
+  // Cancel never calls onConfirm: the item passed in is not mutated.
+  assert.equal(measured.amountOrigin, 'measured');
 });

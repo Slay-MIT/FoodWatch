@@ -114,3 +114,30 @@ test('H6. the custom form saves a new drink per 100 ml with its serving in ml', 
   near(itemNutrients(r.item).calories, 112.5);
   assert.equal(r.item.grams, 0);
 });
+
+const lab = (...rows: string[]) => parseNutritionLabel(rows.join('\n'));
+const macros = ['Energy 60 kcal', 'Protein 10 g', 'Carbohydrate 4 g', 'Total Fat 0.5 g'];
+
+test('J1. a serving in the other unit than the per-100 basis is dropped, never reinterpreted', () => {
+  const gServingMlBasis = lab('Serving size 250 g', 'Per 100 ml', ...macros);
+  assert.equal(gServingMlBasis?.unit, 'ml');
+  assert.equal(gServingMlBasis?.per100g.calories, 60); // valid per-100 values are kept
+  assert.equal(gServingMlBasis?.servingGrams, undefined);
+  const mlServingGBasis = lab('Serving size 250 ml', 'Per 100 g', ...macros);
+  assert.equal(mlServingGBasis?.unit, 'g');
+  assert.equal(mlServingGBasis?.per100g.calories, 60);
+  assert.equal(mlServingGBasis?.servingGrams, undefined);
+});
+
+test('J2. a serving in the same unit as the basis is carried', () => {
+  assert.equal(lab('Serving size 250 ml', 'Per 100 ml', ...macros)?.servingGrams, 250);
+  assert.equal(lab('Serving size 40 g', 'Per 100 g', ...macros)?.servingGrams, 40);
+  assert.equal(lab('Serving size 40 g', 'Per 100 g', ...macros)?.unit, 'g');
+});
+
+test('J3. a label with no serving carries none, so nothing from an earlier scan can apply', () => {
+  const first = lab('Serving size 250 ml', 'Per 100 ml', ...macros);
+  const second = lab('Per 100 g', ...macros);
+  assert.equal(first?.servingGrams, 250);
+  assert.equal(second?.servingGrams, undefined);
+});

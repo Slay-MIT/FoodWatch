@@ -141,6 +141,7 @@ export function parseNutritionLabel(text: string): LabelParse | null {
     },
     basis,
     unit,
-    servingGrams: hasPer100 || servingUnit === unit ? servingGrams : undefined,
+    // A serving printed in the other unit (250 g with per 100 ml) is dropped: there is no density to convert it.
+    servingGrams: servingUnit === unit ? servingGrams : undefined,
   };
 }
