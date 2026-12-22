@@ -14,12 +14,36 @@ export type MyFood = {
   per100g: Nutrients;
   /** One serving in grams, when known. Used as the default amount. */
   servingGrams?: number;
+  /**
+   * How `per100g` was entered. 'serving' with no servingGrams means the values are for ONE serving of unknown
+   * weight (so they are not per 100 g). Absent on foods saved before this existed: the basis is unknown and is
+   * never guessed (they are treated as per 100 g, as they always were).
+   */
+  basis?: FoodBasis;
   /** EAN/UPC code, so scanning the same package again finds this food offline. */
   barcode?: string;
   from: 'custom' | 'barcode';
   /** ISO time it was last logged, for the "Recent" list. */
   lastUsed: string;
 };
+
+/** How a food's numbers were entered. */
+export type FoodBasis = 'per100g' | 'serving' | 'per100ml';
+
+/**
+ * What a food's amount means, from its fields alone:
+ *  gram-based: per 100 g, or a serving with a known weight (amount is grams);
+ *  serving-unknown: per one serving of unknown weight (amount is servings, never grams);
+ *  per100ml: amount is ml;
+ *  legacy: saved before `basis` existed; treated as gram-based, without claiming to know.
+ * A missing servingGrams alone does NOT make a food serving-based.
+ */
+export type QuantityKind = 'gram' | 'serving-unknown' | 'per100ml' | 'legacy';
+export function quantityKind(food: { basis?: FoodBasis; servingGrams?: number }): QuantityKind {
+  if (food.basis === 'per100ml') return 'per100ml';
+  if (food.basis === 'serving') return food.servingGrams && food.servingGrams > 0 ? 'gram' : 'serving-unknown';
+  return food.basis === 'per100g' ? 'gram' : 'legacy';
+}
 
 /** What the user typed into the custom food form. Empty strings count as 0. */
 export type CustomFoodInput = {
@@ -53,45 +77,58 @@ function scale(n: Nutrients, f: number): Nutrients {
 const plural = (n: number, word: string) => `${r1(n)} ${word}${n === 1 ? '' : 's'}`;
 
 /**
- * Turn the custom food form into a log item plus the per-100 g values to save.
- * GUESS: when the user gives per-serving values but no serving weight, one serving
- * is stored as 100 g, so "grams" on that item really means hundredths of a serving.
- * The totals are still right; only the gram number is a stand-in.
+ * Turn the custom food form into a log item plus the values to save.
+ * Per-serving values with no serving weight are kept per serving: the item counts servings (`measure`) and
+ * its grams are 0, so no weight is invented (1 serving = the typed values, 2 servings = double).
+ * The saved food then has basis 'serving' and its `per100g` field holds the per-serving values.
  */
-export function customFoodToItem(input: CustomFoodInput): { item: FoodItem; per100g: Nutrients; servingGrams?: number } {
+export function customFoodToItem(input: CustomFoodInput): { item: FoodItem; per100g: Nutrients; servingGrams?: number; basis: FoodBasis } {
   const values = cleanValues(input.values);
   const amount = input.amount > 0 ? input.amount : 1;
   const name = input.name.trim();
+  const source = { kind: 'manual', from: 'custom' } as const;
   if (input.basis === '100g') {
     return {
-      item: { id: newId(), name, grams: amount, portion: `${r1(amount)} g`, per100g: values, source: { kind: 'manual', from: 'custom' }, confidence: 'high' },
+      item: { id: newId(), name, grams: amount, portion: `${r1(amount)} g`, per100g: values, source, confidence: 'high' },
       per100g: values,
       servingGrams: input.servingGrams && input.servingGrams > 0 ? input.servingGrams : undefined,
+      basis: 'per100g',
     };
   }
   const sg = input.servingGrams && input.servingGrams > 0 ? input.servingGrams : undefined;
-  const per100g = sg ? scale(values, 100 / sg) : values;
-  const unitGrams = sg ?? 100;
+  if (!sg) {
+    return {
+      item: { id: newId(), name, grams: 0, portion: plural(amount, 'serving'), per100g: ZERO_NUTRIENTS, source, confidence: 'high', measure: { unit: 'serving', amount, per: values } },
+      per100g: values,
+      servingGrams: undefined,
+      basis: 'serving',
+    };
+  }
+  const per100g = scale(values, 100 / sg);
   return {
-    item: {
-      id: newId(),
-      name,
-      grams: amount * unitGrams,
-      portion: sg ? `${plural(amount, 'serving')} (${r1(amount * sg)} g)` : plural(amount, 'serving'),
-      per100g,
-      source: { kind: 'manual', from: 'custom' },
-      confidence: 'high',
-    },
+    item: { id: newId(), name, grams: amount * sg, portion: `${plural(amount, 'serving')} (${r1(amount * sg)} g)`, per100g, source, confidence: 'high' },
     per100g,
     servingGrams: sg,
+    basis: 'serving',
   };
 }
 
-/** A log item for a food picked from a list (saved, built-in, barcode, pantry, USDA). */
+/**
+ * A log item for a food picked from a list (saved, built-in, barcode, pantry, USDA).
+ * A food of unknown serving weight starts at 1 serving and one by volume at 100 ml; neither gets a weight.
+ */
 export function itemFromFood(
-  food: { name: string; per100g: NutritionFacts | Nutrients; servingGrams?: number; servingLabel?: string },
+  food: { name: string; per100g: NutritionFacts | Nutrients; servingGrams?: number; servingLabel?: string; basis?: FoodBasis },
   source: FoodItem['source'],
 ): FoodItem {
+  const per = { ...ZERO_NUTRIENTS, ...food.per100g };
+  const kind = quantityKind(food);
+  const confidence = source.kind === 'usda' || source.kind === 'manual' ? 'high' : 'medium';
+  if (kind === 'serving-unknown' || kind === 'per100ml') {
+    const unit = kind === 'per100ml' ? 'ml' : 'serving';
+    const amount = unit === 'ml' ? 100 : 1;
+    return { id: newId(), name: food.name, grams: 0, portion: unit === 'ml' ? '100 ml' : '1 serving', per100g: ZERO_NUTRIENTS, source, confidence, measure: { unit, amount, per } };
+  }
   const grams = food.servingGrams && food.servingGrams > 0 ? food.servingGrams : 100;
   const label = food.servingGrams && food.servingLabel ? food.servingLabel : '1 serving';
   return {
@@ -99,9 +136,9 @@ export function itemFromFood(
     name: food.name,
     grams,
     portion: food.servingGrams ? `${label} (${r1(grams)} g)` : '',
-    per100g: { ...ZERO_NUTRIENTS, ...food.per100g },
+    per100g: per,
     source,
-    confidence: source.kind === 'usda' || source.kind === 'manual' ? 'high' : 'medium',
+    confidence,
   };
 }
 

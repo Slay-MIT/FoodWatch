@@ -7,8 +7,11 @@ import type { Nutrients, NutritionFacts } from '../../../types/nutrition';
 import { radius, space, useTheme } from '../../../ui';
 import { searchCatalog } from '../../pantry/foodCatalog';
 import { usePantry } from '../../pantry/pantryStore';
-import { itemFromFood, searchMyFoods, type MyFood } from '../convert';
+import { itemFromFood, quantityKind, searchMyFoods, type FoodBasis, type MyFood } from '../convert';
 import { useMyFoods } from '../myFoods';
+import { searchKatori } from '../replace';
+
+const PER = { gram: 'per 100 g', legacy: 'per 100 g', 'serving-unknown': 'per serving', per100ml: 'per 100 ml' } as const;
 
 type Row = {
   key: string;
@@ -16,6 +19,7 @@ type Row = {
   per100g: NutritionFacts | Nutrients;
   servingGrams?: number;
   servingLabel?: string;
+  basis?: FoodBasis;
   source: FoodItem['source'];
   myFood?: MyFood;
 };
@@ -29,10 +33,20 @@ type Row = {
 export function FoodSearch({
   onPick,
   onEditMyFood,
+  pickHint = 'Adds it to this meal',
+  autoFocus,
+  usdaLimit = 6,
+  emptyHint = 'No matches. Use Custom food to enter it yourself.',
 }: {
   onPick: (item: FoodItem, myFood?: MyFood) => void;
-  /** Long-press on a saved food. */
-  onEditMyFood: (food: MyFood) => void;
+  /** Long-press on a saved food. Without it, saved foods have no long-press. */
+  onEditMyFood?: (food: MyFood) => void;
+  /** Spoken hint for a result (the replace sheet says it picks the replacement). */
+  pickHint?: string;
+  autoFocus?: boolean;
+  /** How many USDA results to show (the replace sheet shows more preparations). */
+  usdaLimit?: number;
+  emptyHint?: string;
 }) {
   const t = useTheme();
   const [query, setQuery] = useState('');
@@ -46,6 +60,7 @@ export function FoodSearch({
       name: f.name,
       per100g: f.per100g,
       servingGrams: f.servingGrams,
+      basis: f.basis,
       source: { kind: 'manual', from: f.from },
       myFood: f,
     }));
@@ -59,6 +74,7 @@ export function FoodSearch({
         name: p.name,
         per100g: p.per100g,
         servingGrams: p.unit === 'pcs' ? p.gramsPerPiece ?? 100 : undefined,
+        basis: p.unit === 'ml' ? 'per100ml' : undefined,
         source: { kind: 'manual', from: 'pantry' },
       }));
     const builtIn: Row[] = searchCatalog(q, 6).map((c) => ({
@@ -69,7 +85,7 @@ export function FoodSearch({
       source: { kind: 'manual', from: 'catalog' },
     }));
     // USDA's table is searched from two letters on; one letter matches thousands of foods.
-    const fromUsda: Row[] = (q.length >= 2 ? searchUsdaList(query, 6) : []).map((u) => ({
+    const fromUsda: Row[] = (q.length >= 2 ? searchUsdaList(query, usdaLimit) : []).map((u) => ({
       key: `usda-${u.fdcId}`,
       name: u.description,
       per100g: u.per100g,
@@ -77,13 +93,22 @@ export function FoodSearch({
       servingLabel: u.portion?.label,
       source: { kind: 'usda', fdcId: u.fdcId, description: u.description },
     }));
+    const indian: Row[] = searchKatori(q, 4).map((k) => ({
+      key: `katori-${k.dish}`,
+      name: k.name,
+      per100g: k.per100g,
+      servingGrams: k.servingGrams,
+      servingLabel: k.servingLabel.replace(/\s*\(.*\)\s*$/, ''),
+      source: { kind: 'katori', dish: k.dish },
+    }));
     return [
       { title: 'My foods', rows: mine },
       { title: 'In your pantry', rows: inPantry },
       { title: 'Common foods', rows: builtIn },
+      { title: 'Indian dishes (Katori)', rows: indian },
       { title: 'USDA foods', rows: fromUsda },
     ];
-  }, [myFoods, pantry, q, query]);
+  }, [myFoods, pantry, q, query, usdaLimit]);
 
   const pick = (r: Row) => {
     onPick(itemFromFood(r, r.source), r.myFood);
@@ -103,6 +128,7 @@ export function FoodSearch({
           placeholderTextColor={t.faint}
           style={[styles.input, { color: t.text }]}
           autoCorrect={false}
+          autoFocus={autoFocus}
           returnKeyType="search"
           accessibilityLabel="Search foods"
         />
@@ -122,21 +148,21 @@ export function FoodSearch({
                 <Pressable
                   key={r.key}
                   onPress={() => pick(r)}
-                  onLongPress={r.myFood ? () => onEditMyFood(r.myFood!) : undefined}
+                  onLongPress={r.myFood && onEditMyFood ? () => onEditMyFood(r.myFood!) : undefined}
                   style={({ pressed }) => [
                     styles.row,
                     i > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderColor: t.border },
                     pressed && { backgroundColor: t.pressed },
                   ]}
                   accessibilityRole="button"
-                  accessibilityHint={r.myFood ? 'Adds it to this meal. Long press to edit.' : 'Adds it to this meal'}
+                  accessibilityHint={r.myFood && onEditMyFood ? `${pickHint}. Long press to edit.` : pickHint}
                 >
                   <View style={{ flex: 1 }}>
-                    <Text style={{ color: t.text, fontSize: 16 }} numberOfLines={1}>
+                    <Text style={{ color: t.text, fontSize: 16 }} numberOfLines={2}>
                       {r.name}
                     </Text>
                     <Text style={{ color: t.muted, fontSize: 13 }}>
-                      {Math.round(r.per100g.calories)} kcal · {Math.round(r.per100g.protein * 10) / 10} g protein per 100 g
+                      {Math.round(r.per100g.calories)} kcal · {Math.round(r.per100g.protein * 10) / 10} g protein {PER[quantityKind(r)]}
                       {r.servingGrams ? ` · ${r.servingLabel ?? 'serving'} (${Math.round(r.servingGrams)} g)` : ''}
                     </Text>
                   </View>
@@ -150,7 +176,7 @@ export function FoodSearch({
 
       {nothing ? (
         <Text style={{ color: t.muted, fontSize: 14, textAlign: 'center', marginTop: space.sm }}>
-          No matches. Use Custom food to enter it yourself.
+          {emptyHint}
         </Text>
       ) : null}
     </View>
@@ -162,5 +188,5 @@ const styles = StyleSheet.create({
   input: { flex: 1, fontSize: 17, paddingVertical: 12 },
   section: { fontSize: 13, fontWeight: '600', textTransform: 'uppercase', letterSpacing: 0.5, marginTop: space.md, marginBottom: 4, paddingHorizontal: space.xs },
   list: { borderRadius: radius.lg, borderWidth: StyleSheet.hairlineWidth, overflow: 'hidden' },
-  row: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingVertical: 10, paddingHorizontal: space.md },
+  row: { flexDirection: 'row', alignItems: 'center', gap: space.md, minHeight: 56, paddingVertical: 10, paddingHorizontal: space.md },
 });

@@ -1,6 +1,7 @@
 import { UncertainWriteError } from './ambiguousWrite';
 import { newSubmission, SubmissionConflictError, type Submission } from './submission';
 import type { LogEntry } from '../types/log';
+import { amountKey } from './itemNutrition';
 
 /**
  * Save flow for a meal being edited on a screen (add / log-food).
@@ -74,7 +75,7 @@ export function createDraftSaver(deps: DraftDeps, date: string, onChange: () => 
         set('editing');
         return { status: 'none' };
       }
-      const key = (d: { title: string; meal: string; items: LogEntry['items'] }) => JSON.stringify([d.title, d.meal, d.items.map((i) => [i.name, i.grams, i.per100g.calories])]);
+      const key = (d: { title: string; meal: string; items: LogEntry['items'] }) => JSON.stringify([d.title, d.meal, d.items.map((i) => [i.name, ...amountKey(i), i.measure?.per.calories ?? i.per100g.calories])]);
       const draftDiffers = !!current && key(current(submission)) !== key(found);
       set('closed');
       return { status: 'found', entry: found, draftDiffers };

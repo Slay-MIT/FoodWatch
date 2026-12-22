@@ -15,7 +15,7 @@ import { itemNutrients } from '../lib/logStore';
 import { useDraftSaver } from '../lib/useDraftSaver';
 import { checkDraft, confirmLeave, runDraftSave } from '../lib/draftUi';
 import { DraftLockBanner } from '../components/DraftLockBanner';
-import { canSave, MEAL_KEPT, planDishSwitch, planPlateResult, RequestGate, type Draft } from '../lib/mealDraft';
+import { applyItemsEdit, autoTitle, canEditFoods, canSave, MEAL_KEPT, planDishSwitch, planPlateResult, RequestGate, type Draft, type EditState, type ItemsEvent } from '../lib/mealDraft';
 import { stopVlm } from '../lib/ml/runner';
 import { analyzePlate, dishItem, recognizeMeal } from '../lib/recognize';
 import type { FoodItem, Meal } from '../types/log';
@@ -49,6 +49,8 @@ export default function AddMealScreen() {
   const [photoUri, setPhotoUri] = useState<string>();
   const [keptPhotoUri, setKeptPhotoUri] = useState<string>();
   const [title, setTitle] = useState('');
+  /** Session provenance: the title was generated (recognition, or following the foods) and not typed by the person. */
+  const [titleAuto, setTitleAuto] = useState(true);
   const [notes, setNotes] = useState('');
   const [items, setItems] = useState<FoodItem[]>([]);
   const [dishes, setDishes] = useState<DishGuess[]>([]);
@@ -68,6 +70,10 @@ export default function AddMealScreen() {
   // Latest values for async code (a closure would see the meal as it was when the request started).
   const live = useRef<Draft>({ title: '', items: [] });
   live.current = { title, items };
+  const editNow = useRef<EditState>({ title: '', titleAuto: true, items: [], mode: 'plate' });
+  editNow.current = { title, titleAuto, items, mode, primaryId };
+  /** Whether foods may change right now. Read live (not from a render), so a save that just started is seen. */
+  const canEditNow = () => canEditFoods({ saving: saver.state() === 'saving', locked: saver.state() === 'locked' });
   // Bumped when a plate request starts and when the screen closes; an older request is ignored.
   const plateRequest = useRef(new RequestGate());
   const navigation = useNavigation();
@@ -115,6 +121,7 @@ export default function AddMealScreen() {
       }
       setKeptPhotoUri(r.photoUri);
       setTitle(r.title);
+      setTitleAuto(true);
       setNotes(r.notes);
       setItems(r.items);
       setDishes(r.dishes);
@@ -161,8 +168,13 @@ export default function AddMealScreen() {
    */
   function pickDish(d: DishGuess) {
     if (saver.state() !== 'editing') return;
-    const decision = planDishSwitch(live.current, baseline.current, primaryId, d.name, () =>
-      servingFor(d.label ?? d.name) ? dishItem(d, 'medium') : null,
+    const decision = planDishSwitch(
+      live.current,
+      baseline.current,
+      primaryId,
+      d.name,
+      () => (servingFor(d.label ?? d.name) ? dishItem(d, 'medium') : null),
+      titleAuto,
     );
     if (decision.action === 'failed') return Alert.alert('Could not look up this dish', describeError(decision.error));
     if (decision.action === 'rename') {
@@ -171,7 +183,10 @@ export default function AddMealScreen() {
       return;
     }
     const apply = () => {
+      if (saver.state() !== 'editing') return; // a save started while the question was open
       setTitle(decision.title);
+      // The title is generated again only when it replaced the old generated one; a typed title stays typed.
+      if (decision.action === 'confirm' || !primaryId) setTitleAuto(true);
       setItems(decision.items);
       baseline.current = decision.baseline;
       setPrimaryId(decision.items[0].id);
@@ -185,6 +200,7 @@ export default function AddMealScreen() {
   }
 
   function pickSize(size: PortionSize) {
+    if (!canEditNow()) return;
     const serving = dish && servingFor(dish.label ?? dish.name);
     const primary = items.find((i) => i.id === primaryId);
     if (!serving || !primary) return;
@@ -212,7 +228,9 @@ export default function AddMealScreen() {
       // Judged against the meal as it is now, so edits made while this ran are protected.
       const decision = planPlateResult(live.current, baseline.current, r);
       const replace = () => {
+        if (saver.state() !== 'editing') return; // a save started while the question was open
         setTitle(r.title);
+        setTitleAuto(true);
         setItems(r.items);
         setNotes(r.notes);
         setMode('plate');
@@ -230,6 +248,30 @@ export default function AddMealScreen() {
     }
   }
 
+  // What the last replacement switched off, so Undo can switch exactly that back on.
+  const cleared = useRef<{ id: string; dish?: DishGuess; notes: string }>(undefined);
+
+  /** Foods changed in the editor (replace, add, remove, rename, amount, undo). Never re-runs recognition. */
+  function onItemsChange(next: FoodItem[], event?: ItemsEvent) {
+    if (!canEditNow()) return;
+    const r = applyItemsEdit(editNow.current, next, event);
+    setItems(next);
+    setTitle(r.state.title);
+    setMode(r.state.mode);
+    setPrimaryId(r.state.primaryId);
+    if (r.primaryCleared) {
+      cleared.current = event?.type === 'replace' ? { id: event.before.id, dish, notes } : undefined;
+      setDish(undefined); // the old classifier dish no longer describes this food
+      setNotes('');
+    }
+    if (r.primaryRestored && cleared.current) {
+      // Only what the replacement switched off, and only where nothing has been set since.
+      if (!dish) setDish(cleared.current.dish);
+      if (!notes) setNotes(cleared.current.notes);
+      cleared.current = undefined;
+    }
+  }
+
   /** Foods with no nutrition found (an estimate of 0 kcal; a real 0 like water comes from USDA): never save those silently. */
   const missing = items.filter((i) => i.source.kind === 'ai' && i.per100g.calories <= 0 && i.grams > 0);
 
@@ -240,7 +282,7 @@ export default function AddMealScreen() {
     if (!missing.length) return void doSave();
     Alert.alert(
       missing.length === 1 ? `No nutrition for ${missing[0].name}` : `No nutrition for ${missing.length} foods`,
-      `${missingReason()} They would be saved as 0 kcal. Remove them and add them by hand (+ Add a food by hand), or save anyway.`,
+      `${missingReason()} They would be saved as 0 kcal. Replace them with a food from the list (tap the food name), or save anyway.`,
       [
         { text: 'Edit first', style: 'cancel' },
         { text: 'Save anyway', style: 'destructive', onPress: () => void doSave() },
@@ -251,11 +293,12 @@ export default function AddMealScreen() {
   // The Submission (id, date, time) is made on the first Save press and reused by every retry.
   const build = () => ({
     meal,
-    title: cleanText(title, 200) || items.map((i) => i.name).join(', ').slice(0, 200),
+    title: cleanText(title, 200) || autoTitle(items, primaryId),
     photoUri: keptPhotoUri ?? photoUri,
     items,
   });
   async function doSave() {
+    if (saver.state() !== 'editing') return; // a second press while saving or locked
     plateRequest.current.invalidate(); // an analysis still running must not change the meal being saved
     setSwitching(false);
     await runDraftSave(saver, build);
@@ -309,7 +352,7 @@ export default function AddMealScreen() {
 
         {phase.kind === 'review' ? (
           <View style={styles.reviewBody} pointerEvents={saving ? 'none' : 'auto'}>
-            <TextInput value={title} onChangeText={setTitle} maxLength={200} style={[styles.title, { color: t.text }]} accessibilityLabel="Meal name" editable={!saving} />
+            <TextInput value={title} onChangeText={(s) => { setTitle(s); setTitleAuto(!s.trim()); }} maxLength={200} style={[styles.title, { color: t.text }]} accessibilityLabel="Meal name" editable={!saving} />
             <DishChips dishes={dishes} selected={title} onPick={pickDish} disabled={switching || saving} />
             {notes ? <Text style={{ color: t.muted }}>{notes}</Text> : null}
             {missing.length ? (
@@ -330,7 +373,13 @@ export default function AddMealScreen() {
             ) : null}
             <TotalsLine n={totals} />
             <MealPicker value={meal} onChange={setMeal} />
-            <ItemsEditor items={items} onChange={setItems} />
+            <ItemsEditor
+              items={items}
+              onChange={onItemsChange}
+              disabled={!canEditFoods({ saving, locked })}
+              canEdit={canEditNow}
+              restorePrimary={(id) => cleared.current?.id === id}
+            />
             <Button title="Save to log" onPress={save} loading={saving} disabled={!canSaveNow} />
           </View>
         ) : null}

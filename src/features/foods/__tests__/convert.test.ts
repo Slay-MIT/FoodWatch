@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { FoodIdentityConflictError, trySaveMyFood, customFoodToItem, itemFromFood, kcalFromMacros, looksImplausible, planMyFoodSave, searchMyFoods, upsertMyFood, type MyFood } from '../convert';
+import { itemNutrients } from '../../../lib/itemNutrition';
 import { ZERO_NUTRIENTS } from '../../../types/nutrition';
 
 const kcalOf = (item: { grams: number; per100g: { calories: number } }) => (item.per100g.calories * item.grams) / 100;
@@ -22,10 +23,13 @@ test('per-serving values with a serving weight scale to per 100 g', () => {
   assert.deepEqual(item.source, { kind: 'manual', from: 'custom' });
 });
 
-test('per-serving values without a weight keep the totals right', () => {
-  const { item, servingGrams } = customFoodToItem({ name: 'Burrito', basis: 'serving', amount: 1.5, values: { calories: 800 } });
+test('per-serving values without a weight are counted in servings, with no invented weight', () => {
+  const { item, servingGrams, basis } = customFoodToItem({ name: 'Burrito', basis: 'serving', amount: 1.5, values: { calories: 800 } });
   assert.equal(servingGrams, undefined);
-  assert.equal(Math.round(kcalOf(item)), 1200);
+  assert.equal(basis, 'serving');
+  assert.equal(item.grams, 0);
+  assert.equal(item.measure?.unit, 'serving');
+  assert.equal(itemNutrients(item).calories, 1200);
   assert.equal(item.portion, '1.5 servings');
 });
 

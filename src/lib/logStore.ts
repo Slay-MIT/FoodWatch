@@ -3,6 +3,7 @@ import { useCallback, useRef, useSyncExternalStore } from 'react';
 import type { FoodItem, LogEntry, Meal } from '../types/log';
 import { scaleNutrients, sumNutrients, ZERO_NUTRIENTS, type Nutrients, type NutritionFacts } from '../types/nutrition';
 import { mealForTime } from './dates';
+import { amountKey, itemNutrients } from './itemNutrition';
 import { newSubmission, SubmissionConflictError, type Submission } from './submission';
 import { relocatePhotoUri } from './photoPath';
 import { serialQueue } from './serialQueue';
@@ -194,7 +195,7 @@ function deletePhoto(uri: string | undefined) {
 
 /** The fields that identify what a save meant; used to tell a repeat of a save from a different meal with the same id. */
 function payloadKey(e: Omit<LogEntry, 'photoUri'>): string {
-  return JSON.stringify([e.date, e.time, e.meal, e.title, e.items.map((i) => [i.id, i.name, i.grams, i.per100g.calories])]);
+  return JSON.stringify([e.date, e.time, e.meal, e.title, e.items.map((i) => [i.id, i.name, ...amountKey(i), i.measure?.per.calories ?? i.per100g.calories])]);
 }
 
 /** Unsure marks are per day: wait for the day's earlier work, then re-read it if its last write had an unknown result. */
@@ -347,9 +348,7 @@ export function useDaysEntries(dates: string[]): (LogEntry[] | undefined)[] {
   return out;
 }
 
-export function itemNutrients(item: FoodItem): Nutrients {
-  return scaleNutrients(item.per100g, item.grams / 100);
-}
+export { itemNutrients };
 
 export function entryNutrients(entry: LogEntry): Nutrients {
   return sumNutrients(entry.items.map(itemNutrients));

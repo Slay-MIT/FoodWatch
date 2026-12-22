@@ -77,6 +77,8 @@ export function planDishSwitch(
   primaryId: string | undefined,
   dishName: string,
   makeItem: () => FoodItem | null,
+  /** Session provenance of the title; without it, a title equal to the recognition title counts as automatic. */
+  titleAuto?: boolean,
 ): DishDecision {
   let standard: FoodItem | null;
   try {
@@ -84,7 +86,7 @@ export function planDishSwitch(
   } catch (error) {
     return { action: 'failed', error };
   }
-  const titleIsOriginal = draft.title === baseline.title;
+  const titleIsOriginal = titleAuto ?? draft.title === baseline.title;
   const title = titleIsOriginal ? dishName : draft.title;
   if (!standard) return { action: 'rename', title, baseline: titleIsOriginal ? { ...baseline, title } : baseline };
   if (primaryId) {
@@ -135,4 +137,70 @@ export class SaveGuard {
   isHeld(): boolean {
     return this.held;
   }
+}
+
+/**
+ * The title a meal gets automatically: the main dish's name when there is one (a single recognised dish),
+ * else the first three food names. Recognition, replace, add, remove and Save all use this one rule.
+ */
+export function autoTitle(items: FoodItem[], primaryId?: string): string {
+  const primary = primaryId ? items.find((i) => i.id === primaryId) : undefined;
+  if (primary) return primary.name.slice(0, 200);
+  return items
+    .map((i) => i.name)
+    .slice(0, 3)
+    .join(', ')
+    .slice(0, 200);
+}
+
+/** The editable parts of a meal on a review screen. `titleAuto`: the title was generated, not typed by the person. */
+export type EditState = {
+  title: string;
+  /** Session provenance: true until the person types a title of their own. */
+  titleAuto: boolean;
+  items: FoodItem[];
+  /** 'dish': `primaryId` is the one main dish the Small / Medium / Large picker sizes. */
+  mode: 'dish' | 'plate';
+  primaryId?: string;
+};
+
+export type ItemsEvent =
+  | { type: 'replace'; before: FoodItem; after: FoodItem }
+  /** `restorePrimary`: this replacement had switched the main dish off, so Undo may bring it back. */
+  | { type: 'undo'; before: FoodItem; after: FoodItem; restorePrimary: boolean };
+
+const namesOf = (items: FoodItem[]) => JSON.stringify(items.map((i) => i.name));
+
+/**
+ * The meal after its foods changed (replace, add, remove, rename, undo; amounts alone never retitle).
+ * - An automatic title follows the foods; a title the person typed is never touched, even if it looks like food names.
+ * - The main dish is dropped when it is replaced or removed, so the portion picker never sizes another food with
+ *   the old dish's serving. Undo restores it only if nothing has taken its place since, and never an absent id.
+ * Nothing here re-runs recognition.
+ */
+export function applyItemsEdit(
+  s: EditState,
+  items: FoodItem[],
+  event?: ItemsEvent,
+): { state: EditState; primaryCleared: boolean; primaryRestored: boolean } {
+  let { mode, primaryId } = s;
+  let primaryCleared = false;
+  let primaryRestored = false;
+  if (primaryId && (!items.some((i) => i.id === primaryId) || (event?.type === 'replace' && event.before.id === primaryId))) {
+    mode = 'plate';
+    primaryId = undefined;
+    primaryCleared = true;
+  }
+  if (event?.type === 'undo' && event.restorePrimary && !primaryId && mode === 'plate' && items.some((i) => i.id === event.before.id)) {
+    mode = 'dish';
+    primaryId = event.before.id;
+    primaryRestored = true;
+  }
+  const title = s.titleAuto && namesOf(s.items) !== namesOf(items) ? autoTitle(items, primaryId) : s.title;
+  return { state: { ...s, title, items, mode, primaryId }, primaryCleared, primaryRestored };
+}
+
+/** Foods can be replaced, added, removed or edited only while the draft is open (not saving, not locked for write recovery). */
+export function canEditFoods(s: { saving: boolean; locked: boolean }): boolean {
+  return !s.saving && !s.locked;
 }

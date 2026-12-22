@@ -9,7 +9,7 @@ import type { FoodItem } from '../../../types/log';
 import type { Nutrients } from '../../../types/nutrition';
 import { Button, NumberField, ScreenHeader, Segmented, Switch, font, radius, space, useTheme } from '../../../ui';
 import { parseNutritionLabel } from '../../pantry/labelParser';
-import { customFoodToItem, kcalFromMacros, looksImplausible, type MyFood } from '../convert';
+import { customFoodToItem, kcalFromMacros, looksImplausible, quantityKind, type MyFood } from '../convert';
 import { saveMyFood } from '../myFoods';
 
 type Basis = 'serving' | '100g';
@@ -76,7 +76,14 @@ export function CustomFoodForm({
     setName(f?.name ?? start?.name ?? '');
     setNote(null);
     setKeep(true);
-    if (f) {
+    if (f && quantityKind(f) === 'serving-unknown') {
+      // Values for one serving of unknown weight: show them per serving so no weight is invented.
+      setBasis('serving');
+      setServingGrams('');
+      setAmount('1');
+      setVals(Object.fromEntries(Object.entries(f.per100g).map(([k, v]) => [k, show(v)])));
+      setMore(f.per100g.fiber > 0 || f.per100g.sugar > 0 || f.per100g.sodium > 0);
+    } else if (f) {
       // Saved foods are stored per 100 g; show them that way so nothing is re-scaled.
       setBasis('100g');
       setServingGrams(f.servingGrams ? show(f.servingGrams) : '');
@@ -163,9 +170,11 @@ export function CustomFoodForm({
     const item = result.item;
     // No calories typed but macros given: fill calories from them (4/4/9).
     if (!toNum(vals.calories) && macroKcal > 0) {
-      const factor = item.per100g.protein * 4 + item.per100g.carbs * 4 + item.per100g.fat * 9;
-      item.per100g = { ...item.per100g, calories: factor };
-      result.per100g = item.per100g;
+      const own = item.measure?.per ?? item.per100g;
+      const filled = { ...own, calories: own.protein * 4 + own.carbs * 4 + own.fat * 9 };
+      if (item.measure) item.measure = { ...item.measure, per: filled };
+      else item.per100g = filled;
+      result.per100g = filled;
     }
     let saved: MyFood | undefined;
     if (keep || editing) {
@@ -174,6 +183,7 @@ export function CustomFoodForm({
         name: item.name,
         per100g: result.per100g,
         servingGrams: result.servingGrams,
+        basis: result.basis,
         barcode: start?.food?.barcode ?? start?.barcode,
         from: start?.barcode || start?.food?.barcode ? 'barcode' : 'custom',
         lastUsed: new Date().toISOString(),
