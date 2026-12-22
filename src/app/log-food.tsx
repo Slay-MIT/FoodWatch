@@ -13,10 +13,10 @@ import { autoTitle, canEditFoods, type ItemsEvent } from '../lib/mealDraft';
 import { checkDraft, confirmLeave, runDraftSave } from '../lib/draftUi';
 import { DraftLockBanner } from '../components/DraftLockBanner';
 import { cleanText } from '../lib/security/validate';
-import { CustomFoodForm, FoodSearch, findMyFoodByBarcode, FoodIdentityConflictError, itemFromFood, saveMyFood, trySaveMyFood, touchMyFoods, type CustomFoodStart, type MyFood } from '../features/foods';
+import { CustomFoodForm, FoodSearch, findMyFoodByBarcode, lookupSavedFirst, FoodIdentityConflictError, itemFromFood, saveMyFood, trySaveMyFood, touchMyFoods, type CustomFoodStart, type MyFood } from '../features/foods';
 import { BarcodeScanner } from '../features/pantry/components/BarcodeScanner';
 import { QuickRelog } from '../features/relog';
-import { lookupBarcode, type BarcodeFood } from '../features/pantry/openFoodFacts';
+import { lookupBarcodeOutcome, type BarcodeFood } from '../features/pantry/openFoodFacts';
 import type { FoodItem, Meal } from '../types/log';
 import { sumNutrients, ZERO_NUTRIENTS } from '../types/nutrition';
 import { Button, ScreenHeader, font, space, useTheme } from '../ui';
@@ -62,14 +62,7 @@ export default function LogFoodScreen() {
   };
 
   // Saved foods win over Open Food Facts, so a corrected or hand-entered package is found offline.
-  const lookup = async (code: string): Promise<BarcodeFood | null> => {
-    const mine = await findMyFoodByBarcode(code);
-    if (mine) {
-      const { calories, protein, carbs, fat, fiber } = mine.per100g;
-      return { id: mine.id, barcode: code, name: mine.name, defaultUnit: 'g', gramsPerPiece: mine.servingGrams, per100g: { calories, protein, carbs, fat, fiber }, tags: [] };
-    }
-    return lookupBarcode(code);
-  };
+  const lookup = (code: string) => lookupSavedFirst(code, { findMine: findMyFoodByBarcode, remote: lookupBarcodeOutcome });
 
   const onScanned = async (food: BarcodeFood) => {
     setScanning(false);
@@ -160,10 +153,16 @@ export default function LogFoodScreen() {
         lookup={lookup}
         onFound={onScanned}
         onClose={() => setScanning(false)}
-        onNotFound={(code) => {
-          afterScanner.current = { barcode: code };
+        onNotFound={(code, options) => {
+          afterScanner.current = { barcode: code, name: options.name, labelHint: options.label };
           setScanning(false);
           if (Platform.OS !== 'ios') openAfterScanner(); // onDismiss is iOS-only
+        }}
+        onScanLabel={() => {
+          // No barcode was read: open the form for a label photo with no identifier attached.
+          afterScanner.current = { labelHint: true };
+          setScanning(false);
+          if (Platform.OS !== 'ios') openAfterScanner();
         }}
         onDismiss={openAfterScanner}
       />

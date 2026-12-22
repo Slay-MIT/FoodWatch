@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { serialQueue } from '../../lib/serialQueue';
 import { backupSecureItem, getSecureItem, setSecureItem } from '../../lib/security/secureStorage';
 import { listLosesItems, parseMyFoods } from '../../lib/security/validate';
-import { cleanBarcode, planMyFoodSave, type MyFood } from './convert';
+import { findFoodByBarcode, planMyFoodSave, type MyFood } from './convert';
 
 /**
  * "My foods": custom and scanned foods the user saved for reuse.
@@ -73,8 +73,7 @@ export async function touchMyFoods(ids: string[]): Promise<void> {
 }
 
 export async function findMyFoodByBarcode(code: string): Promise<MyFood | undefined> {
-  const want = cleanBarcode(code);
-  return want ? (await load()).find((f) => cleanBarcode(f.barcode) === want) : undefined;
+  return findFoodByBarcode(await load(), code);
 }
 
 /** Live list for screens. */
