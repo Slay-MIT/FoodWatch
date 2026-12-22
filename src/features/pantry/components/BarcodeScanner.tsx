@@ -40,6 +40,7 @@ export function BarcodeScanner({
   onClose,
   lookup = lookupBarcodeOutcome,
   onNotFound,
+  onScanLabel,
   onDismiss,
 }: {
   visible: boolean;
@@ -49,6 +50,8 @@ export function BarcodeScanner({
   lookup?: (code: string) => Promise<LookupResult>;
   /** When set, a code with no usable product offers "Create custom food" and "Photo of label" and passes the code back. */
   onNotFound?: (code: string, options: NotFoundOptions) => void;
+  /** Offered while scanning drags on: read the nutrition label instead. No barcode was decoded, so none is passed. */
+  onScanLabel?: () => void;
   /** iOS: called once the sheet has finished closing, the earliest moment another sheet can be shown. */
   onDismiss?: () => void;
 }) {
@@ -87,8 +90,8 @@ export function BarcodeScanner({
   }, [phase.kind, phase.kind === 'manual' ? phase.code : undefined]);
 
   const typedCode = parseBarcode(typed);
-  const submit = () => {
-    const r = sc.submitManual(typed);
+  const submit = (as?: 'ean8' | 'upc_e') => {
+    const r = sc.submitManual(typed, as);
     setProblem(r.ok ? null : describeBarcodeProblem(r.reason));
   };
 
@@ -96,6 +99,8 @@ export function BarcodeScanner({
   const cameraLive = phase.kind === 'starting' || phase.kind === 'scanning';
   const scanning = phase.kind === 'scanning' || phase.kind === 'starting';
   const code = 'code' in phase ? phase.code : undefined;
+  // The canonical identity, not the printed digits, is what gets saved with a custom food.
+  const key = 'key' in phase ? phase.key : undefined;
 
   const chip = (text: string, icon?: 'checkmark-circle') => (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: 'rgba(0,0,0,0.72)', borderRadius: radius.pill, paddingHorizontal: 14, paddingVertical: 8, maxWidth: 340 }}>
@@ -110,10 +115,10 @@ export function BarcodeScanner({
     <View style={{ gap: space.sm, marginTop: space.md }}>
       {phase.kind === 'unavailable' ? <Button title="Try lookup again" icon="refresh" onPress={() => sc.retry()} /> : null}
       {phase.kind === 'notFound' || phase.kind === 'incomplete' ? <Button title="Try lookup again" icon="refresh" variant="secondary" onPress={() => sc.retry()} /> : null}
-      {onNotFound && (phase.kind === 'notFound' || phase.kind === 'incomplete') && code ? (
+      {onNotFound && (phase.kind === 'notFound' || phase.kind === 'incomplete') && key ? (
         <>
-          <Button title="Create custom food" icon="create-outline" onPress={() => onNotFound(code, { name: phase.kind === 'incomplete' ? phase.name : undefined })} />
-          <Button title="Scan nutrition label" icon="camera-outline" variant="secondary" onPress={() => onNotFound(code, { label: true, name: phase.kind === 'incomplete' ? phase.name : undefined })} />
+          <Button title="Create custom food" icon="create-outline" onPress={() => onNotFound(key, { name: phase.kind === 'incomplete' ? phase.name : undefined })} />
+          <Button title="Scan nutrition label" icon="camera-outline" variant="secondary" onPress={() => onNotFound(key, { label: true, name: phase.kind === 'incomplete' ? phase.name : undefined })} />
         </>
       ) : null}
       <View style={{ flexDirection: 'row', gap: space.sm }}>
@@ -181,7 +186,7 @@ export function BarcodeScanner({
               maxLength={20}
               placeholder="e.g. 4006381333931"
               placeholderTextColor={t.faint}
-              onSubmitEditing={submit}
+              onSubmitEditing={() => submit()}
               accessibilityLabel="Barcode digits"
               style={{ flex: 1, color: t.text, fontSize: 22, padding: 14, fontVariant: ['tabular-nums'], letterSpacing: 1 }}
             />
@@ -193,12 +198,20 @@ export function BarcodeScanner({
           </View>
           {problem ? (
             <Text accessibilityLiveRegion="polite" style={{ color: t.danger, fontSize: 14 }}>{problem}</Text>
+          ) : typed && typedCode.ok && typedCode.ambiguous ? (
+            <View style={{ gap: space.sm }}>
+              <Text style={{ color: t.text, fontSize: 14 }}>{describeBarcodeProblem('ambiguous')}</Text>
+              <View style={{ flexDirection: 'row', gap: space.sm }}>
+                <Button title="EAN-8" variant="secondary" onPress={() => submit('ean8')} style={{ flex: 1 }} />
+                <Button title="UPC-E" variant="secondary" onPress={() => submit('upc_e')} style={{ flex: 1 }} />
+              </View>
+            </View>
           ) : typed && typedCode.ok ? (
             <Text style={{ color: t.muted, fontSize: 14 }}>Valid {typedCode.format === 'ean13' ? 'EAN-13' : typedCode.format === 'ean8' ? 'EAN-8' : typedCode.format === 'upca' ? 'UPC-A' : 'UPC-E'} barcode</Text>
           ) : (
             <Text style={{ color: t.faint, fontSize: 14 }}>Long-press the field to paste a copied number.</Text>
           )}
-          <Button title="Look up" icon="search" onPress={submit} disabled={!typed.trim()} />
+          <Button title="Look up" icon="search" onPress={() => submit()} disabled={!typed.trim()} />
           {permission?.granted !== false ? <Button title="Back to camera" icon="camera-outline" variant="secondary" onPress={() => sc.scanAnother()} /> : null}
         </View>
       </KeyboardAvoidingView>
@@ -263,6 +276,10 @@ export function BarcodeScanner({
               )}
               <CameraControls t={t} torch={st.torch} zoom={st.zoom} onTorch={() => sc.setTorch(!st.torch)} onZoom={(z) => sc.setZoom(z)} />
               <Button title="Enter barcode manually" icon="keypad-outline" variant="secondary" onPress={() => sc.enterManually()} style={{ alignSelf: 'stretch' }} />
+              {/* Once the "having trouble" hint is showing, the label is a real alternative; no barcode is implied. */}
+              {onScanLabel && phase.kind === 'scanning' && phase.guidance >= GUIDANCE.length - 1 ? (
+                <Button title="Scan nutrition label" icon="camera-outline" variant="secondary" onPress={onScanLabel} style={{ alignSelf: 'stretch' }} />
+              ) : null}
             </View>
           ) : (
             panel

@@ -95,3 +95,15 @@ test('an unparseable stored code only matches itself', () => {
   assert.equal(barcodeKey('  '), undefined);
   assert.equal(barcodeKey(undefined), undefined);
 });
+
+test('the UPC-E example 01234558 keeps its canonical identity and leading zeros', () => {
+  const r = parseBarcode('01234558', 'upc_e');
+  assert.ok(r.ok);
+  assert.equal(r.format, 'upce');
+  assert.equal(r.digits, '01234558');
+  assert.equal(r.key, '0012345000058');
+  const plain = parseBarcode('01234558');
+  assert.ok(plain.ok);
+  assert.equal(plain.ambiguous, true);
+  assert.equal(plain.key, '01234558');
+});

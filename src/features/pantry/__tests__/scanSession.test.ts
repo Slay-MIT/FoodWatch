@@ -254,10 +254,10 @@ test('not found, and found-but-incomplete, keep the decoded code', async () => {
   ready(s);
   s.scanned(CODE);
   await flush();
-  assert.deepEqual(s.getState().phase, { kind: 'notFound', code: CODE });
+  assert.deepEqual(s.getState().phase, { kind: 'notFound', code: CODE, key: CODE });
   s.retry();
   await flush();
-  assert.deepEqual(s.getState().phase, { kind: 'incomplete', code: CODE, name: 'Mystery shake' });
+  assert.deepEqual(s.getState().phase, { kind: 'incomplete', code: CODE, key: CODE, name: 'Mystery shake' });
   s.scanAnother();
   s.cameraReady();
   assert.equal(kind(s), 'scanning');
@@ -281,7 +281,7 @@ test('manual entry keeps leading zeros and treats a UPC-A like the camera does',
   s.enterManually();
   s.submitManual('0-36000-29145-2');
   await flush();
-  assert.deepEqual(lookups, ['036000291452']);
+  assert.deepEqual(lookups, ['0036000291452']); // the canonical identity: UPC-A is looked up as its EAN-13 form
 });
 
 test('entering manually cancels guidance timers', () => {
@@ -312,4 +312,38 @@ test('a camera scan and a typed code reach the same lookup', async () => {
   s.submitManual(CODE);
   await flush();
   assert.deepEqual(lookups, [CODE, CODE]);
+});
+
+test('a camera UPC-E carries its canonical identity through the whole lookup, with the printed digits kept for display', async () => {
+  const { s, lookups } = make(async () => null);
+  ready(s);
+  s.scanned('01234558', 'upc_e');
+  await flush();
+  assert.deepEqual(lookups, ['0012345000058']);
+  const p = s.getState().phase;
+  assert.equal(p.kind === 'notFound' && p.code, '01234558');
+  assert.equal(p.kind === 'notFound' && p.key, '0012345000058');
+  s.retry(); // retry reuses the identity, not the digits
+  await flush();
+  assert.deepEqual(lookups, ['0012345000058', '0012345000058']);
+});
+
+test('the same digits scanned as EAN-8 stay an EAN-8', async () => {
+  const { s, lookups } = make(async () => null);
+  ready(s);
+  s.scanned('01234558', 'ean8');
+  await flush();
+  assert.deepEqual(lookups, ['01234558']);
+});
+
+test('typing an 8-digit code that is both EAN-8 and UPC-E asks which, and looks nothing up until told', async () => {
+  const { s, lookups } = make(async () => null);
+  s.setPermission({ granted: false, canAskAgain: false });
+  s.open();
+  s.enterManually();
+  assert.deepEqual(s.submitManual('01234558'), { ok: false, reason: 'ambiguous' });
+  assert.deepEqual(lookups, []);
+  assert.deepEqual(s.submitManual('0123-4558', 'upc_e'), { ok: true });
+  await flush();
+  assert.deepEqual(lookups, ['0012345000058']);
 });

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { LookupOutcome } from '../../pantry/openFoodFacts';
+import { ScanSession } from '../../pantry/scanSession';
 import { LookupUnavailableError } from '../../pantry/openFoodFacts';
 import { lookupSavedFirst } from '../barcodeLookup';
 import { findFoodByBarcode, FoodIdentityConflictError, planMyFoodSave, type MyFood } from '../convert';
@@ -74,4 +75,30 @@ test('a food id and a barcode that belong to two saved foods still raise the ide
   const a = saved({ id: 'a', barcode: '036000291452' });
   const b = saved({ id: 'b', barcode: '4006381333931' });
   assert.throws(() => planMyFoodSave([a, b], { ...b, id: 'b', barcode: '036000291452' }), FoodIdentityConflictError);
+});
+
+test('scanner session + saved-food lookup: a camera UPC-E finds its UPC-A record, never the EAN-8 with the same digits', async () => {
+  const upcA = saved({ id: 'upc', name: 'UPC-E product', barcode: '012345000058' }); // the UPC-A form
+  const ean8 = saved({ id: 'ean8', name: 'EAN-8 product', barcode: '01234558' });
+  const list = [ean8, upcA];
+  const lookup = (c: string) =>
+    lookupSavedFirst(c, { findMine: async (code) => findFoodByBarcode(list, code), remote: async () => ({ kind: 'notFound' }) });
+  const found: string[] = [];
+  const s = new ScanSession({ lookup, onFound: (f) => found.push(f.name) });
+  s.setPermission({ granted: true, canAskAgain: true });
+  s.open();
+  s.cameraReady();
+  s.scanned('01234558', 'upc_e');
+  await new Promise((r) => setImmediate(r));
+  assert.deepEqual(found, ['UPC-E product']);
+
+  const t = new ScanSession({ lookup, onFound: (f) => found.push(f.name) });
+  t.setPermission({ granted: true, canAskAgain: true });
+  t.open();
+  t.cameraReady();
+  t.scanned('01234558', 'ean8');
+  await new Promise((r) => setImmediate(r));
+  assert.deepEqual(found, ['UPC-E product', 'EAN-8 product']);
+  s.close();
+  t.close();
 });

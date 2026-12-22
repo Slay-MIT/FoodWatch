@@ -366,6 +366,12 @@ export function ItemEditor({ visible, item, onClose }: { visible: boolean; item?
         lookup={lookup}
         onFound={onScanned}
         onClose={() => setScanning(false)}
+        onScanLabel={() => {
+          // No barcode was read, so none is kept.
+          setScanning(false);
+          setPendingBarcode(null);
+          setLabelNote('Tap "Photo of label" to read the nutrition label, or type the values.');
+        }}
         onNotFound={(code, options) => {
           // This form is the custom entry: keep the code, prefill what is known, and let the user type or photograph the label.
           setScanning(false);

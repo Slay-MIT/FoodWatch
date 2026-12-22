@@ -148,6 +148,12 @@ export default function LogFoodScreen() {
           setScanning(false);
           if (Platform.OS !== 'ios') openAfterScanner(); // onDismiss is iOS-only
         }}
+        onScanLabel={() => {
+          // No barcode was read: open the form for a label photo with no identifier attached.
+          afterScanner.current = { labelHint: true };
+          setScanning(false);
+          if (Platform.OS !== 'ios') openAfterScanner();
+        }}
         onDismiss={openAfterScanner}
       />
       <CustomFoodForm

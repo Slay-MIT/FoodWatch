@@ -7,7 +7,7 @@
 
 export type BarcodeFormat = 'ean13' | 'ean8' | 'upca' | 'upce';
 
-export type BarcodeProblem = 'empty' | 'nonDigit' | 'length' | 'checkDigit';
+export type BarcodeProblem = 'empty' | 'nonDigit' | 'length' | 'checkDigit' | 'ambiguous';
 
 export type BarcodeParse =
   | {
@@ -17,6 +17,8 @@ export type BarcodeParse =
       digits: string;
       /** One identity per product: EAN-13 for everything except a real EAN-8. */
       key: string;
+      /** An 8-digit code that is valid both as EAN-8 and as UPC-E, with no camera hint to say which. Read as EAN-8. */
+      ambiguous?: boolean;
     }
   | { ok: false; reason: BarcodeProblem };
 
@@ -93,7 +95,9 @@ export function parseBarcode(raw: string, hint?: 'upc_e' | 'ean8'): BarcodeParse
   if (digits.length === 8) {
     const ean8 = hasValidCheck(digits);
     const upcA = upcEToUpcA(digits);
-    if (ean8 && !(upcA && hint === 'upc_e')) return { ok: true, format: 'ean8', digits, key: digits };
+    if (ean8 && !(upcA && hint === 'upc_e')) {
+      return { ok: true, format: 'ean8', digits, key: digits, ...(upcA && !hint ? { ambiguous: true } : {}) };
+    }
     if (upcA) return { ok: true, format: 'upce', digits, key: `0${upcA}` };
     return { ok: false, reason: 'checkDigit' };
   }
@@ -123,6 +127,8 @@ export function describeBarcodeProblem(reason: BarcodeProblem): string {
       return 'Barcodes only contain digits. Remove any letters or symbols.';
     case 'length':
       return 'Barcodes have 8, 12 or 13 digits. Check that you typed them all.';
+    case 'ambiguous':
+      return 'This 8-digit code fits both EAN-8 and UPC-E. Choose which one is printed on the pack.';
     case 'checkDigit':
       return "Those digits don't form a valid barcode. Check for a mistyped digit.";
   }

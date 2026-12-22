@@ -30,11 +30,12 @@ export type ScanPhase =
   | { kind: 'denied' }
   | { kind: 'starting' }
   | { kind: 'scanning'; guidance: number }
-  | { kind: 'looking'; code: string }
-  | { kind: 'found'; code: string; name: string }
-  | { kind: 'notFound'; code: string }
-  | { kind: 'incomplete'; code: string; name?: string }
-  | { kind: 'unavailable'; code: string; reason: LookupFailure; message: string }
+  // `code` is the digits as read or typed (for display); `key` is the product identity used for every lookup.
+  | { kind: 'looking'; code: string; key: string }
+  | { kind: 'found'; code: string; key: string; name: string }
+  | { kind: 'notFound'; code: string; key: string }
+  | { kind: 'incomplete'; code: string; key: string; name?: string }
+  | { kind: 'unavailable'; code: string; key: string; reason: LookupFailure; message: string }
   | { kind: 'cameraError'; message: string }
   | { kind: 'manual'; code?: string };
 
@@ -206,37 +207,39 @@ export class ScanSession {
     } catch {
       // A missing haptic engine must not block the scan.
     }
-    // Camera decoders are trusted for check digits; the type only helps tell a UPC-E from an EAN-8.
-    const parsed = parseBarcode(code, type === 'upc_e' ? 'upc_e' : undefined);
-    void this.run(parsed.ok ? parsed.digits : code.trim());
+    // Camera decoders are trusted for check digits; the type tells a UPC-E from an EAN-8, and that
+    // reading is carried through the lookup as the canonical key.
+    const parsed = parseBarcode(code, type === 'upc_e' ? 'upc_e' : type === 'ean8' ? 'ean8' : undefined);
+    const text = code.trim();
+    void this.run(parsed.ok ? parsed.digits : text, parsed.ok ? parsed.key : text);
     return true;
   }
 
   /** The decoded or typed code goes through the same lookup either way. */
-  private async run(code: string) {
+  private async run(code: string, key: string) {
     const epoch = ++this.epoch;
     this.busy = true;
     this.clearTimers();
-    this.set({ phase: { kind: 'looking', code }, torch: false });
+    this.set({ phase: { kind: 'looking', code, key }, torch: false });
 
     let outcome: LookupOutcome;
     try {
-      outcome = toOutcome(await this.withTimeout(this.deps.lookup(code)));
+      outcome = toOutcome(await this.withTimeout(this.deps.lookup(key)));
     } catch (e) {
       if (epoch !== this.epoch) return;
       const reason = failureOf(e);
       this.busy = false;
-      this.set({ phase: { kind: 'unavailable', code, reason, message: describeFailure(reason) } });
+      this.set({ phase: { kind: 'unavailable', code, key, reason, message: describeFailure(reason) } });
       return;
     }
     if (epoch !== this.epoch || !this.state.open) return; // closed, cancelled or superseded: do nothing
     if (outcome.kind === 'found') {
-      this.set({ phase: { kind: 'found', code, name: outcome.food.name } });
+      this.set({ phase: { kind: 'found', code, key, name: outcome.food.name } });
       this.deps.onFound(outcome.food);
       return;
     }
     this.busy = false;
-    this.set({ phase: outcome.kind === 'incomplete' ? { kind: 'incomplete', code, name: outcome.name } : { kind: 'notFound', code } });
+    this.set({ phase: outcome.kind === 'incomplete' ? { kind: 'incomplete', code, key, name: outcome.name } : { kind: 'notFound', code, key } });
   }
 
   private withTimeout<T>(p: Promise<T>): Promise<T> {
@@ -259,7 +262,7 @@ export class ScanSession {
   /** Look the same code up again without scanning it again. */
   retry() {
     const p = this.state.phase;
-    if (p.kind === 'unavailable' || p.kind === 'notFound' || p.kind === 'incomplete') void this.run(p.code);
+    if (p.kind === 'unavailable' || p.kind === 'notFound' || p.kind === 'incomplete') void this.run(p.code, p.key);
   }
 
   /** Back to the live camera for another barcode. */
@@ -283,13 +286,18 @@ export class ScanSession {
     this.set({ phase: { kind: 'manual', code: prefill }, torch: false });
   }
 
-  /** Validate a typed code and look it up. The problem is returned so the field can explain it. */
-  submitManual(raw: string): { ok: true } | { ok: false; reason: BarcodeProblem } {
-    const parsed = parseBarcode(raw);
+  /**
+   * Validate a typed code and look it up. The problem is returned so the field can explain it.
+   * An 8-digit code valid as both EAN-8 and UPC-E is refused until the caller says which (`as`),
+   * so it can't silently become the wrong product.
+   */
+  submitManual(raw: string, as?: 'ean8' | 'upc_e'): { ok: true } | { ok: false; reason: BarcodeProblem } {
+    const parsed = parseBarcode(raw, as);
     if (!parsed.ok) return parsed;
+    if (parsed.ambiguous) return { ok: false, reason: 'ambiguous' };
     if (this.state.phase.kind !== 'manual') return { ok: true };
     this.busy = true;
-    void this.run(parsed.digits);
+    void this.run(parsed.digits, parsed.key);
     return { ok: true };
   }
 
