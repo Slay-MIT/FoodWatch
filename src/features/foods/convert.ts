@@ -1,4 +1,5 @@
 import { newId } from '../../lib/id';
+import { barcodeKey } from '../pantry/barcode';
 import type { FoodItem, ManualSource } from '../../types/log';
 import { ZERO_NUTRIENTS, type Nutrients, type NutritionFacts } from '../../types/nutrition';
 
@@ -138,6 +139,15 @@ export function searchMyFoods(foods: MyFood[], query: string, limit = 8): MyFood
 export function cleanBarcode(code: string | undefined | null): string | undefined {
   const c = typeof code === 'string' ? code.trim() : '';
   return c || undefined;
+}
+
+/**
+ * The saved food for a scanned or typed code. Unlike saving (exact text, FW03), looking up treats a UPC-A and
+ * its EAN-13 spelling with a leading zero as one product, because iOS reports UPC-A that way.
+ */
+export function findFoodByBarcode(list: MyFood[], code: string | undefined | null): MyFood | undefined {
+  const want = barcodeKey(code);
+  return want ? list.find((f) => barcodeKey(f.barcode) === want) : undefined;
 }
 
 const normName = (n: string) => n.trim().toLowerCase().replace(/\s+/g, ' ');

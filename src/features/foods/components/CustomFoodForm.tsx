@@ -39,6 +39,8 @@ export type CustomFoodStart = {
   /** A barcode that wasn't found online, so the saved food can be found by scanning next time. */
   barcode?: string;
   name?: string;
+  /** Opened from "Scan nutrition label": point the user at the label photo button. */
+  labelHint?: boolean;
 };
 
 /**
@@ -74,7 +76,7 @@ export function CustomFoodForm({
     if (!visible) return;
     const f = start?.food;
     setName(f?.name ?? start?.name ?? '');
-    setNote(null);
+    setNote(start?.labelHint ? 'Tap "Photo of label" to read the nutrition label, or type the values.' : null);
     setKeep(true);
     if (f) {
       // Saved foods are stored per 100 g; show them that way so nothing is re-scaled.
@@ -224,7 +226,7 @@ export function CustomFoodForm({
             />
             {start?.barcode ? (
               <Text style={[font.footnote, { color: t.muted, marginTop: 6 }]}>
-                Barcode {start.barcode} wasn't in Open Food Facts. Saved foods are found by scanning next time.
+                Barcode {start.barcode} has no usable nutrition data online. Saved foods are found by scanning next time.
               </Text>
             ) : null}
           </View>

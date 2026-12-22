@@ -16,7 +16,12 @@ import { searchFoodDatabase } from '../appBridge';
 import { guessTags, searchCatalog, type CatalogFood } from '../foodCatalog';
 import { addPantryItem, itemFromCatalog, removePantryItem, updatePantryItem } from '../pantryStore';
 import type { FoodTag, NutritionFacts, PantryItem, Unit } from '../types';
-import type { BarcodeFood } from '../openFoodFacts';
+import { lookupBarcodeOutcome, type BarcodeFood } from '../openFoodFacts';
+import { lookupSavedFirst } from '../../foods/barcodeLookup';
+import { saveMyFood, findMyFoodByBarcode } from '../../foods/myFoods';
+import { trySaveMyFood } from '../../foods/convert';
+import { newId } from '../../../lib/id';
+import { ZERO_NUTRIENTS } from '../../../types/nutrition';
 import { BarcodeScanner } from './BarcodeScanner';
 import * as ImagePicker from 'expo-image-picker';
 import { canRecognizeText, recognizeText } from '../../../lib/ml/runner';
@@ -124,6 +129,7 @@ export function ItemEditor({ visible, item, onClose }: { visible: boolean; item?
     setExpiry(item?.expiresOn ? 'keep' : 'none');
     setManual({ calories: '', protein: '', carbs: '', fat: '', fiber: '' });
     setLabelNote(null);
+    setPendingBarcode(null);
   }, [visible, item]);
 
   const matches = useMemo(() => (picked || item ? [] : searchCatalog(name, 6)), [name, picked, item]);
@@ -148,8 +154,12 @@ export function ItemEditor({ visible, item, onClose }: { visible: boolean; item?
   };
 
   const [scanning, setScanning] = useState(false);
+  // A barcode that no database knew: saved with the typed food, so scanning it next time finds it.
+  const [pendingBarcode, setPendingBarcode] = useState<string | null>(null);
+  const lookup = (code: string) => lookupSavedFirst(code, { findMine: findMyFoodByBarcode, remote: lookupBarcodeOutcome });
   const onScanned = (food: BarcodeFood) => {
     setScanning(false);
+    setPendingBarcode(null);
     pick(food);
     if (food.packageGrams) setQuantity(String(food.packageGrams));
     if (food.tags.length === 0) setRole('protein');
@@ -200,6 +210,17 @@ export function ItemEditor({ visible, item, onClose }: { visible: boolean; item?
         tags: [role],
         expiresOn,
       });
+      if (pendingBarcode) {
+        // Best effort: the pantry item is already saved, and a saved-food conflict must not undo it.
+        await trySaveMyFood(saveMyFood, {
+          id: newId(),
+          name: name.trim(),
+          per100g: { ...ZERO_NUTRIENTS, ...per100g },
+          barcode: pendingBarcode,
+          from: 'barcode',
+          lastUsed: new Date().toISOString(),
+        }).catch(() => {});
+      }
     }
   };
 
@@ -340,7 +361,19 @@ export function ItemEditor({ visible, item, onClose }: { visible: boolean; item?
           )}
         </ScrollView>
       </KeyboardAvoidingView>
-      <BarcodeScanner visible={scanning} onFound={onScanned} onClose={() => setScanning(false)} />
+      <BarcodeScanner
+        visible={scanning}
+        lookup={lookup}
+        onFound={onScanned}
+        onClose={() => setScanning(false)}
+        onNotFound={(code, options) => {
+          // This form is the custom entry: keep the code, prefill what is known, and let the user type or photograph the label.
+          setScanning(false);
+          setPendingBarcode(code);
+          if (options.name) setName(options.name);
+          setLabelNote(options.label ? 'Tap "Photo of label" to read the nutrition label, or type the values.' : `Barcode ${code} has no usable nutrition data. Type the values.`);
+        }}
+      />
     </Modal>
   );
 }

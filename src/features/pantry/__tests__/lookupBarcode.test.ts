@@ -43,3 +43,31 @@ test('a non-numeric code never reaches the network', async () => {
   assert.equal(await lookupBarcode('../../etc'), null);
   assert.equal(called, false);
 });
+
+import { classifyOffProduct, lookupBarcodeOutcome } from '../openFoodFacts';
+
+test('classification: no product, product without nutrition, and a complete product are different', () => {
+  assert.equal(classifyOffProduct('4006381333931', { status: 0 }).kind, 'notFound');
+  const incomplete = classifyOffProduct('4006381333931', { status: 1, product: { product_name: 'Shake', nutriments: { 'energy-kcal_100g': 60 } } });
+  assert.deepEqual(incomplete, { kind: 'incomplete', name: 'Shake' });
+  assert.equal(classifyOffProduct('4006381333931', product).kind, 'found');
+});
+
+test('lookupBarcodeOutcome reports why a lookup failed', async () => {
+  respond(() => {
+    throw Object.assign(new Error('aborted'), { name: 'AbortError' });
+  });
+  await assert.rejects(lookupBarcodeOutcome('4006381333931'), (e: unknown) => e instanceof LookupUnavailableError && e.reason === 'timeout');
+  respond(() => {
+    throw new TypeError('Network request failed');
+  });
+  await assert.rejects(lookupBarcodeOutcome('4006381333931'), (e: unknown) => e instanceof LookupUnavailableError && e.reason === 'offline');
+  respond(() => new Response('oops', { status: 503 }));
+  await assert.rejects(lookupBarcodeOutcome('4006381333931'), (e: unknown) => e instanceof LookupUnavailableError && e.reason === 'server');
+});
+
+test('an incomplete product is not reported as not found', async () => {
+  respond(() => new Response(JSON.stringify({ status: 1, product: { product_name: 'Shake', nutriments: {} } })));
+  assert.equal((await lookupBarcodeOutcome('4006381333931')).kind, 'incomplete');
+  assert.equal(await lookupBarcode('4006381333931'), null); // the old contract is unchanged
+});
