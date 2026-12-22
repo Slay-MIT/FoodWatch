@@ -23,6 +23,9 @@ export type MyFood = {
   basis?: FoodBasis;
   /** One serving in ml, for a food measured by volume (a package label's serving). */
   servingMl?: number;
+  /** Package size in g or ml (the label's, kept apart from a serving). */
+  packageGrams?: number;
+  packageMl?: number;
   /** EAN/UPC code, so scanning the same package again finds this food offline. */
   barcode?: string;
   from: 'custom' | 'barcode';
@@ -138,6 +141,8 @@ export function itemFromFood(
     per100g: NutritionFacts | Nutrients;
     servingGrams?: number;
     servingMl?: number;
+    packageGrams?: number;
+    packageMl?: number;
     servingLabel?: string;
     basis?: FoodBasis;
     servingFrom?: ServingRef['from'];
@@ -181,6 +186,9 @@ export function itemFromFood(
       ...(g ? { serving: { label: food.servingLabel ?? '1 serving', amount: g, unit: 'g' as const, from, ...(food.sizes ? { sizes: true } : {}) } } : {}),
     };
   }
+  // A package is kept only in the unit the food's numbers use: grams for a gram basis, ml for a volume basis.
+  const pkg = kind === 'per100ml' ? { amount: food.packageMl, unit: 'ml' as const } : kind !== 'serving-unknown' ? { amount: food.packageGrams, unit: 'g' as const } : undefined;
+  if (pkg && pkg.amount && pkg.amount > 0) item.package = { amount: pkg.amount, unit: pkg.unit };
   item.portion = portionText(item);
   return item;
 }

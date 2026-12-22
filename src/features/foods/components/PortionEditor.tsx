@@ -3,13 +3,14 @@ import { KeyboardAvoidingView, Modal, Pressable, ScrollView, StyleSheet, Text, V
 import { SafeAreaView } from 'react-native-safe-area-context';
 import type { AmountUnit } from '../../../lib/amount';
 import { kcal } from '../../../lib/format';
-import { amountLabel, itemNutrients, withAmount } from '../../../lib/itemNutrition';
+import { amountLabel, itemNutrients } from '../../../lib/itemNutrition';
 import type { FoodItem } from '../../../types/log';
 import { Button, Card, NumberField, Segmented, space, Switch, useTheme } from '../../../ui';
-import { amountIn, parsePortion, portionOrigin, portionUnits, quickServings, sizeOptions, type PortionInput } from '../portion';
+import { packageOptions, portionUnits, quickServings, sizeOptions } from '../portion';
+import { fmtAmount, initPortion, pickAmount, portionResult, setWeighed, stepAmount, switchUnit, typeAmount, type PortionState } from '../portionState';
 
 const UNIT_LABEL: Record<AmountUnit, string> = { g: 'g', ml: 'ml', serving: 'servings' };
-const fmt = (n: number) => String(Math.round(n * 100) / 100);
+const fmt = fmtAmount;
 
 /**
  * Compact portion editor for one food: type an amount (in g, ml or servings where the food has a documented
@@ -18,36 +19,20 @@ const fmt = (n: number) => String(Math.round(n * 100) / 100);
  */
 export function PortionEditor({ visible, item, onClose, onConfirm }: { visible: boolean; item: FoodItem | undefined; onClose: () => void; onConfirm: (next: FoodItem) => void }) {
   const t = useTheme();
-  const [unit, setUnit] = useState<AmountUnit>('g');
-  const [text, setText] = useState('');
-  const [input, setInput] = useState<PortionInput>('none');
-  const [weighed, setWeighed] = useState(false);
+  const [state, setState] = useState<PortionState | undefined>();
 
   // Start from the item's own unit and amount each time it opens.
   useEffect(() => {
-    if (!visible || !item) return;
-    const u = portionUnits(item)[0];
-    setUnit(u);
-    setText(fmt(amountIn(item, u)));
-    setInput('none');
-    setWeighed(item.amountOrigin === 'measured');
+    if (visible && item) setState(initPortion(item));
   }, [visible, item]);
 
-  if (!item) return null;
+  if (!item || !state) return null;
   const units = portionUnits(item);
-  const parsed = parsePortion(item, unit, text);
-  const next = parsed.ok ? withAmount(item, parsed.native, portionOrigin(item, parsed.native, input, unit, weighed)) : undefined;
+  const unit = state.unit;
+  const next = portionResult(state, item);
   const quick = quickServings(item);
   const sizes = sizeOptions(item);
-  const set = (native: number, how: PortionInput) => {
-    setText(fmt(unit === 'serving' ? native / item.serving!.amount : native));
-    setInput(how);
-  };
-  const stepBy = (dir: 1 | -1) => {
-    const cur = parsed.ok ? parsed.native : amountIn(item, units[0]);
-    const base = unit === 'serving' ? item.serving!.amount * 0.5 : unit === 'g' || unit === 'ml' ? (cur >= 50 ? 10 : 5) : 0.5;
-    set(Math.max(cur + dir * base, 0), 'step');
-  };
+  const packages = packageOptions(item);
 
   return (
     <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
@@ -65,32 +50,19 @@ export function PortionEditor({ visible, item, onClose, onConfirm }: { visible: 
           <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
             <Text style={{ color: t.muted }}>{amountLabel(item)}</Text>
             {units.length > 1 ? (
-              <Segmented
-                options={units.map((u) => ({ value: u, label: u === 'serving' ? 'Servings' : u }))}
-                value={unit}
-                onChange={(u) => {
-                  // Same stored amount, shown in the other unit: nothing is recalculated or rounded away.
-                  const native = parsed.ok ? parsed.native : amountIn(item, units[0]);
-                  const shown = u === 'serving' ? native / item.serving!.amount : native;
-                  setUnit(u);
-                  setText(fmt(shown));
-                }}
-              />
+              <Segmented options={units.map((u) => ({ value: u, label: u === 'serving' ? 'Servings' : u }))} value={unit} onChange={(u) => setState(switchUnit(state, item, u))} />
             ) : null}
             <View style={styles.amountRow}>
-              <StepBtn label="−" onPress={() => stepBy(-1)} />
+              <StepBtn label="−" onPress={() => setState(stepAmount(state, item, -1))} />
               <NumberField
                 label="Amount"
                 unit={UNIT_LABEL[unit]}
-                value={text}
-                onChangeText={(s) => {
-                  setText(s);
-                  setInput('typed');
-                }}
-                error={!parsed.ok ? parsed.error : undefined}
+                value={state.text}
+                onChangeText={(s) => setState(typeAmount(state, item, s))}
+                error={state.error}
                 accessibilityLabel={`Amount in ${UNIT_LABEL[unit]}`}
               />
-              <StepBtn label="+" onPress={() => stepBy(1)} />
+              <StepBtn label="+" onPress={() => setState(stepAmount(state, item, 1))} />
             </View>
             {item.serving ? (
               <Text style={{ color: t.muted, fontSize: 13 }}>
@@ -104,7 +76,7 @@ export function PortionEditor({ visible, item, onClose, onConfirm }: { visible: 
             {quick.length ? (
               <View style={styles.chips} accessibilityLabel="Servings">
                 {quick.map((q) => (
-                  <Chip key={q.servings} label={q.servings === 0.5 ? 'Half' : `${q.servings}×`} sub={`${fmt(q.amount)} ${item.serving!.unit}`} onPress={() => set(q.amount, 'quick')} />
+                  <Chip key={q.servings} label={q.servings === 0.5 ? 'Half' : `${q.servings}×`} sub={`${fmt(q.amount)} ${item.serving!.unit}`} onPress={() => setState(pickAmount(state, item, q.amount, 'quick'))} />
                 ))}
               </View>
             ) : null}
@@ -112,15 +84,22 @@ export function PortionEditor({ visible, item, onClose, onConfirm }: { visible: 
               <View style={{ gap: space.xs }}>
                 <View style={styles.chips} accessibilityLabel="Standard sizes">
                   {sizes.map((s) => (
-                    <Chip key={s.size} label={s.size[0].toUpperCase() + s.size.slice(1)} sub={`${s.amount} g`} onPress={() => set(s.amount, 'size')} />
+                    <Chip key={s.size} label={s.size[0].toUpperCase() + s.size.slice(1)} sub={`${s.amount} g`} onPress={() => setState(pickAmount(state, item, s.amount, 'size'))} />
                   ))}
                 </View>
                 <Text style={{ color: t.muted, fontSize: 12 }}>Standard sizes from the food database, not measured from your photo.</Text>
               </View>
             ) : null}
+            {packages.length ? (
+              <View style={styles.chips} accessibilityLabel="Package">
+                {packages.map((p) => (
+                  <Chip key={p.label} label={p.label} sub={`${fmt(p.amount)} ${item.package!.unit}`} onPress={() => setState(pickAmount(state, item, p.amount, 'package'))} />
+                ))}
+              </View>
+            ) : null}
             <View style={styles.switchRow}>
               <Text style={{ color: t.text, flex: 1 }}>I weighed or measured this</Text>
-              <Switch value={weighed} onValueChange={setWeighed} accessibilityLabel="I weighed or measured this" />
+              <Switch value={state.weighed} onValueChange={(v) => setState(setWeighed(state, v))} accessibilityLabel="I weighed or measured this" />
             </View>
             {next ? (
               <Card>

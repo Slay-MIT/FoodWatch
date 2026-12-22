@@ -66,6 +66,9 @@ export function planReplacementAmount(current: FoodItem, picked: FoodItem): Repl
  */
 export function buildReplacement(current: FoodItem, picked: FoodItem, amount: number, amountEdited = false): FoodItem {
   const { unit } = itemAmount(picked);
+  const was = itemAmount(current);
+  // The old origin (a weighing, a photo estimate) only describes an amount that really carried over unchanged.
+  const sameAmount = was.unit === unit && was.amount === amount;
   const { min, max } = AMOUNT_LIMITS[unit];
   if (!(amount >= min && amount <= max)) throw new RangeError(`Amount ${amount} is outside ${min}-${max} ${unit}.`);
   const next: FoodItem = {
@@ -76,10 +79,11 @@ export function buildReplacement(current: FoodItem, picked: FoodItem, amount: nu
     per100g: { ...ZERO_NUTRIENTS, ...picked.per100g },
     source: picked.source,
     confidence: amountEdited ? 'high' : current.confidence,
-    amountOrigin: amountEdited ? 'entered' : carriedOrigin(current.amountOrigin),
+    amountOrigin: amountEdited ? 'entered' : sameAmount ? carriedOrigin(current.amountOrigin) : (picked.amountOrigin ?? 'standard'),
   };
   if (picked.measure) next.measure = { unit: picked.measure.unit, amount, per: { ...ZERO_NUTRIENTS, ...picked.measure.per } };
   if (picked.serving) next.serving = picked.serving;
+  if (picked.package) next.package = picked.package;
   next.portion = portionText(next);
   return next;
 }

@@ -21,6 +21,8 @@ type Row = {
   servingLabel?: string;
   basis?: FoodBasis;
   servingMl?: number;
+  packageGrams?: number;
+  packageMl?: number;
   servingFrom?: ServingRef['from'];
   sizes?: boolean;
   source: FoodItem['source'];
@@ -65,6 +67,8 @@ export function FoodSearch({
       servingGrams: f.servingGrams,
       basis: f.basis,
       servingMl: f.servingMl,
+      packageGrams: f.packageGrams,
+      packageMl: f.packageMl,
       servingFrom: f.from === 'barcode' ? 'package' : 'saved',
       source: { kind: 'manual', from: f.from },
       myFood: f,

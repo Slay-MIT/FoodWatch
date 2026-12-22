@@ -21,8 +21,9 @@ export function portionUnits(item: FoodItem): AmountUnit[] {
 const servingSize = (item: FoodItem) => (item.serving && item.serving.amount > 0 ? item.serving.amount : undefined);
 
 /** The item's amount expressed in `unit`. Unrounded. */
-export function amountIn(item: FoodItem, unit: AmountUnit): number {
-  const { unit: native, amount } = itemAmount(item);
+export function amountIn(item: FoodItem, unit: AmountUnit, nativeAmount?: number): number {
+  const { unit: native, amount: own } = itemAmount(item);
+  const amount = nativeAmount ?? own;
   if (unit === native) return amount;
   const size = servingSize(item);
   if (unit === 'serving' && size) return amount / size;
@@ -58,7 +59,18 @@ export function sizeOptions(item: FoodItem): { size: PortionSize; amount: number
   return PORTION_SIZES.map((size) => ({ size, amount: portionGrams(sv.amount, size) }));
 }
 
-export type PortionInput = 'none' | 'typed' | 'step' | 'quick' | 'size';
+/** Half / Full of the package printed on the label, only in the unit the food's numbers use (never g from ml). */
+export function packageOptions(item: FoodItem): { label: string; amount: number }[] {
+  const pk = item.package;
+  if (!pk || !(pk.amount > 0) || pk.unit !== itemAmount(item).unit) return [];
+  const { min, max } = AMOUNT_LIMITS[pk.unit];
+  return [
+    { label: 'Half package', amount: pk.amount / 2 },
+    { label: 'Full package', amount: pk.amount },
+  ].filter((o) => o.amount >= min && o.amount <= max);
+}
+
+export type PortionInput = 'none' | 'typed' | 'step' | 'quick' | 'size' | 'package';
 
 const originOfServing = (from: ServingRef['from']): AmountOrigin => (from === 'saved' || from === 'pantry' ? 'saved' : from === 'package' ? 'package' : 'standard');
 
@@ -72,6 +84,7 @@ export function portionOrigin(prev: FoodItem, native: number, input: PortionInpu
   if (weighed) return 'measured';
   const was = prev.amountOrigin;
   if (native === itemAmount(prev).amount) return was === 'entered' || was === 'measured' || was === 'confirmed' ? was : 'confirmed';
+  if (input === 'package') return 'package';
   if (input === 'quick' || input === 'size') return prev.serving ? originOfServing(prev.serving.from) : 'entered';
   if (input === 'typed' && unit === 'serving') return 'converted';
   return 'entered';

@@ -50,6 +50,9 @@ export type ServingRef = {
   sizes?: boolean;
 };
 
+/** The package size printed on the label, kept apart from the serving size. Never assumed to be one serving. */
+export type PackageRef = { amount: number; unit: 'g' | 'ml' };
+
 /** One food on the log, e.g. "Grilled chicken breast, 150 g". */
 export type FoodItem = {
   id: string;
@@ -66,6 +69,8 @@ export type FoodItem = {
   amountOrigin?: AmountOrigin;
   /** The serving this food is known to have; the only unit besides g or ml that may be offered. */
   serving?: ServingRef;
+  /** The package this food came in, when known. Only offered in the unit the food's numbers use. */
+  package?: PackageRef;
 };
 
 /** One logged photo or manual entry, holding one or more foods. */
