@@ -15,7 +15,7 @@ import { itemNutrients } from '../lib/logStore';
 import { useDraftSaver } from '../lib/useDraftSaver';
 import { checkDraft, confirmLeave, runDraftSave } from '../lib/draftUi';
 import { DraftLockBanner } from '../components/DraftLockBanner';
-import { canSave, MEAL_KEPT, planDishSwitch, planPlateResult, RequestGate, type Draft } from '../lib/mealDraft';
+import { canEditFoods, canSave, draftAfterReplace, draftAfterUndo, MEAL_KEPT, planDishSwitch, planPlateResult, RequestGate, type Draft, type PrimaryState } from '../lib/mealDraft';
 import { stopVlm } from '../lib/ml/runner';
 import { analyzePlate, dishItem, recognizeMeal } from '../lib/recognize';
 import type { FoodItem, Meal } from '../types/log';
@@ -230,6 +230,34 @@ export default function AddMealScreen() {
     }
   }
 
+  // The main-dish state as it was before the last replacement, so Undo can bring the portion picker back.
+  const beforeReplace = useRef<{ primary: PrimaryState; dish?: DishGuess; notes: string }>(undefined);
+
+  /** A food was replaced by the person: a manual correction. The title follows only if it was automatic. */
+  function onReplaced(before: FoodItem, after: FoodItem) {
+    if (!canEditFoods({ saving, locked })) return;
+    const primary: PrimaryState = { mode, primaryId };
+    beforeReplace.current = { primary, dish, notes };
+    const r = draftAfterReplace(live.current, primary, before, after);
+    setTitle(r.draft.title);
+    if (r.primary.mode !== mode) {
+      setMode(r.primary.mode);
+      setPrimaryId(r.primary.primaryId);
+      setDish(undefined); // obsolete classifier dish: portion controls no longer point at it
+      setNotes('');
+    }
+  }
+  function onReplaceUndone(before: FoodItem, after: FoodItem) {
+    const saved = beforeReplace.current;
+    if (!saved) return;
+    const r = draftAfterUndo(live.current, { mode, primaryId }, saved.primary, before, after);
+    setTitle(r.draft.title);
+    setMode(r.primary.mode);
+    setPrimaryId(r.primary.primaryId);
+    setDish(saved.dish);
+    setNotes(saved.notes);
+  }
+
   /** Foods with no nutrition found (an estimate of 0 kcal; a real 0 like water comes from USDA): never save those silently. */
   const missing = items.filter((i) => i.source.kind === 'ai' && i.per100g.calories <= 0 && i.grams > 0);
 
@@ -240,7 +268,7 @@ export default function AddMealScreen() {
     if (!missing.length) return void doSave();
     Alert.alert(
       missing.length === 1 ? `No nutrition for ${missing[0].name}` : `No nutrition for ${missing.length} foods`,
-      `${missingReason()} They would be saved as 0 kcal. Remove them and add them by hand (+ Add a food by hand), or save anyway.`,
+      `${missingReason()} They would be saved as 0 kcal. Replace them with a food from the list (tap the food name), or save anyway.`,
       [
         { text: 'Edit first', style: 'cancel' },
         { text: 'Save anyway', style: 'destructive', onPress: () => void doSave() },
@@ -330,7 +358,7 @@ export default function AddMealScreen() {
             ) : null}
             <TotalsLine n={totals} />
             <MealPicker value={meal} onChange={setMeal} />
-            <ItemsEditor items={items} onChange={setItems} />
+            <ItemsEditor items={items} onChange={setItems} disabled={!canEditFoods({ saving, locked })} onReplaced={onReplaced} onReplaceUndone={onReplaceUndone} />
             <Button title="Save to log" onPress={save} loading={saving} disabled={!canSaveNow} />
           </View>
         ) : null}

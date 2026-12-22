@@ -1,3 +1,4 @@
+import { replaceInList, retitleAfterChange } from '../features/foods/replace';
 import type { FoodItem } from '../types/log';
 
 /**
@@ -135,4 +136,36 @@ export class SaveGuard {
   isHeld(): boolean {
     return this.held;
   }
+}
+
+/** Foods can be replaced, added or removed only while the draft is open for editing (not saving, not locked for write recovery). */
+export function canEditFoods(s: { saving: boolean; locked: boolean }): boolean {
+  return !s.saving && !s.locked;
+}
+
+/** Which item the Small / Medium / Large picker belongs to ('dish' mode), if any. */
+export type PrimaryState = { mode: 'dish' | 'plate'; primaryId?: string };
+
+/**
+ * The draft after the person replaced `before` with `after` (same row id). The title follows the foods only
+ * while it is automatic. If the main dish was replaced, the portion picker is switched off: it would
+ * otherwise size the new food with the old dish's serving. Foods the person added stay; nothing is re-analysed.
+ */
+export function draftAfterReplace(draft: Draft, primary: PrimaryState, before: FoodItem, after: FoodItem): { draft: Draft; primary: PrimaryState } {
+  const items = replaceInList(draft.items, before.id, after);
+  if (!items) return { draft, primary };
+  return {
+    draft: { title: retitleAfterChange(draft.title, draft.items, items, before.name, after.name), items },
+    primary: before.id === primary.primaryId ? { mode: 'plate' } : primary,
+  };
+}
+
+/** Undo of `draftAfterReplace`: the old food back, the title back if it still follows the foods, and the picker as it was. */
+export function draftAfterUndo(draft: Draft, current: PrimaryState, saved: PrimaryState, before: FoodItem, after: FoodItem): { draft: Draft; primary: PrimaryState } {
+  const items = replaceInList(draft.items, after.id, before);
+  if (!items) return { draft, primary: current };
+  return {
+    draft: { title: retitleAfterChange(draft.title, draft.items, items, after.name, before.name), items },
+    primary: saved,
+  };
 }
