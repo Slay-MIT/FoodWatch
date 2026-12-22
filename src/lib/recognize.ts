@@ -2,7 +2,8 @@ import type { FoodItem } from '../types/log';
 import { newId } from './id';
 import { DEFAULT_DISH_GRAMS, DISH_CONFIDENT, type DishGuess } from './ml/foodModels';
 import { analyzeMealOnDevice, classifyDish } from './ml/runner';
-import { katoriPer100g, portionGrams, portionText, servingFor, type PortionSize } from './ml/servings';
+import { itemPortionText } from './itemNutrition';
+import { katoriPer100g, portionGrams, servingFor, type PortionSize } from './ml/servings';
 import { nutritionFor } from './usda';
 
 export type Recognition = {
@@ -77,6 +78,8 @@ export async function analyzePlate(opts: {
       confidence: n.sure ? it.confidence : 'low',
       per100g: n.per100g,
       source: n.source,
+      // The photo model's guess of the weight; the classifier's one-dish fallback is only a default.
+      amountOrigin: analysis.detected ? 'ai-photo' : 'fallback',
     };
   });
 
@@ -99,11 +102,21 @@ export async function analyzePlate(opts: {
 export function dishItem(dish: DishGuess, size: PortionSize): FoodItem {
   const serving = servingFor(dish.label ?? dish.name);
   const grams = serving ? portionGrams(serving.grams, size) : DEFAULT_DISH_GRAMS;
-  const portion = serving ? portionText(serving, size, grams) : `${grams} g`;
   const katori = serving && katoriPer100g(serving);
-  if (serving && katori) {
-    return { id: newId(), name: dish.name, grams, portion, per100g: katori, source: { kind: 'katori', dish: serving.katori ?? dish.name }, confidence: 'medium' };
-  }
-  const n = nutritionFor([serving?.usda, dish.name], dish.name);
-  return { id: newId(), name: dish.name, grams, portion, per100g: n.per100g, source: n.source, confidence: n.sure ? 'medium' : 'low' };
+  const n = katori ? undefined : nutritionFor([serving?.usda, dish.name], dish.name);
+  const item: FoodItem = {
+    id: newId(),
+    name: dish.name,
+    grams,
+    portion: '',
+    per100g: katori ?? n!.per100g,
+    source: katori ? { kind: 'katori', dish: serving!.katori ?? dish.name } : n!.source,
+    confidence: katori ? 'medium' : n!.sure ? 'medium' : 'low',
+    // A database standard serving (sized small/medium/large by the picker, not measured from the photo);
+    // a dish with no serving record only has the typical-serving default.
+    amountOrigin: serving ? 'standard' : 'fallback',
+  };
+  if (serving) item.serving = { label: serving.serving, amount: serving.grams, unit: 'g', from: serving.source === 'katori' ? 'katori' : 'catalog', sizes: true };
+  item.portion = itemPortionText(item);
+  return item;
 }

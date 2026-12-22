@@ -365,7 +365,7 @@ export async function getDayTotals(date: string): Promise<Nutrients> {
 
 /**
  * Log a meal that has known totals but no photo, e.g. a pantry suggestion.
- * Stored as one 100 g item whose per-100 g values equal the totals.
+ * Stored as one serving of unknown weight (no gram weight is made up) whose per-serving values equal the totals.
  */
 export async function logMeal(
   name: string,
@@ -383,9 +383,12 @@ export async function logMeal(
       {
         id: `${submission.id}-0`,
         name,
-        grams: 100,
+        // Totals for one serving of unknown weight: counted as 1 serving, not as a made-up 100 g.
+        grams: 0,
         portion: '1 serving',
-        per100g: { ...ZERO_NUTRIENTS, ...facts },
+        per100g: ZERO_NUTRIENTS,
+        measure: { unit: 'serving', amount: 1, per: { ...ZERO_NUTRIENTS, ...facts } },
+        amountOrigin: 'saved',
         source: { kind: 'ai' },
         confidence: 'medium',
       },

@@ -1,6 +1,6 @@
 import { AMOUNT_LIMITS, type AmountUnit } from '../../lib/amount';
 import { newId } from '../../lib/id';
-import { itemAmount, itemNutrients, measureText } from '../../lib/itemNutrition';
+import { carriedOrigin, itemAmount, itemNutrients, portionText } from '../../lib/itemNutrition';
 import type { FoodItem } from '../../types/log';
 import { ZERO_NUTRIENTS, type Nutrients } from '../../types/nutrition';
 import { allServingLabels, katoriPer100g, servingFor } from '../../lib/ml/servings';
@@ -11,7 +11,6 @@ import { allServingLabels, katoriPer100g, servingFor } from '../../lib/ml/servin
  * only produces new items for the draft, and nothing here touches the saved-food catalog.
  */
 
-const r1 = (n: number) => Math.round(n * 10) / 10;
 
 /**
  * Whether `item.grams` is a real weight. Foods counted in servings or ml (`measure`) have none. An older
@@ -53,35 +52,39 @@ export function planReplacementAmount(current: FoodItem, picked: FoodItem): Repl
   return { unit: to.unit, amount: startingAmount(picked), needsConfirm: true };
 }
 
-/** Portion text that matches the new amount: the food's own serving label only at exactly that weight. */
-function portionFor(picked: FoodItem, amount: number): string {
-  if (picked.measure) return measureText(picked.measure.unit, amount);
-  if (picked.portion && amount === picked.grams) return picked.portion;
-  return `${r1(amount)} g`;
-}
-
 /**
  * The item after replacing `current` with the food `picked` (from the search; its own id is dropped).
  * Everything that describes the food comes from `picked`, nothing from the old food. The row id stays so
  * the editor row is updated in place. `amount` is in the picked food's unit and must already be valid
- * (see lib/amount.ts); it is never clamped. Replacing a food confirms WHICH food it is, not how much:
- * the old weight confidence is kept while the old amount carries over, and becomes 'high' only when the
- * person typed or confirmed the amount (`amountEdited`).
+ * (see lib/amount.ts); it is never clamped.
+ *
+ * Replacing a food confirms WHICH food it is, not how much. The old weight confidence is kept while the old
+ * amount carries over, and so is its origin (a photo estimate stays a photo estimate; an amount that came from
+ * the old food's serving becomes a carried-over estimate). Only an amount the person typed or confirmed in
+ * the sheet (`amountEdited`) becomes 'entered' / 'high'. Portion text is derived from the new amount and
+ * the new food's serving, so it never describes the old food.
  */
 export function buildReplacement(current: FoodItem, picked: FoodItem, amount: number, amountEdited = false): FoodItem {
   const { unit } = itemAmount(picked);
+  const was = itemAmount(current);
+  // The old origin (a weighing, a photo estimate) only describes an amount that really carried over unchanged.
+  const sameAmount = was.unit === unit && was.amount === amount;
   const { min, max } = AMOUNT_LIMITS[unit];
   if (!(amount >= min && amount <= max)) throw new RangeError(`Amount ${amount} is outside ${min}-${max} ${unit}.`);
   const next: FoodItem = {
     id: current.id,
     name: picked.name,
     grams: picked.measure ? 0 : amount,
-    portion: portionFor(picked, amount),
+    portion: '',
     per100g: { ...ZERO_NUTRIENTS, ...picked.per100g },
     source: picked.source,
     confidence: amountEdited ? 'high' : current.confidence,
+    amountOrigin: amountEdited ? 'entered' : sameAmount ? carriedOrigin(current.amountOrigin) : (picked.amountOrigin ?? 'standard'),
   };
   if (picked.measure) next.measure = { unit: picked.measure.unit, amount, per: { ...ZERO_NUTRIENTS, ...picked.measure.per } };
+  if (picked.serving) next.serving = picked.serving;
+  if (picked.package) next.package = picked.package;
+  next.portion = portionText(next);
   return next;
 }
 

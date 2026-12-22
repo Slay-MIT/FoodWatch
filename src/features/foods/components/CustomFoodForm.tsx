@@ -12,7 +12,7 @@ import { parseNutritionLabel } from '../../pantry/labelParser';
 import { customFoodToItem, kcalFromMacros, looksImplausible, quantityKind, type MyFood } from '../convert';
 import { saveMyFood } from '../myFoods';
 
-type Basis = 'serving' | '100g';
+type Basis = 'serving' | '100g' | '100ml';
 type Field = keyof Nutrients;
 
 const MAIN: { key: Field; label: string; unit: string }[] = [
@@ -85,6 +85,13 @@ export function CustomFoodForm({
       setAmount('1');
       setVals(Object.fromEntries(Object.entries(f.per100g).map(([k, v]) => [k, show(v)])));
       setMore(f.per100g.fiber > 0 || f.per100g.sugar > 0 || f.per100g.sodium > 0);
+    } else if (f && quantityKind(f) === 'per100ml') {
+      // A drink stays per 100 ml: it is never shown or saved as per 100 g.
+      setBasis('100ml');
+      setServingGrams(f.servingMl ? show(f.servingMl) : '');
+      setAmount(f.servingMl ? show(f.servingMl) : '100');
+      setVals(Object.fromEntries(Object.entries(f.per100g).map(([k, v]) => [k, show(v)])));
+      setMore(f.per100g.fiber > 0 || f.per100g.sugar > 0 || f.per100g.sodium > 0);
     } else if (f) {
       // Saved foods are stored per 100 g; show them that way so nothing is re-scaled.
       setBasis('100g');
@@ -103,9 +110,12 @@ export function CustomFoodForm({
 
   const switchBasis = (b: Basis) => {
     if (b === basis) return;
+    // The serving size is in grams or in ml, never both: switching between them clears it rather than reinterpret it.
+    const keepSize = (b === '100ml') === (basis === '100ml');
+    if (!keepSize) setServingGrams('');
     setBasis(b);
-    // Sensible default amount for the new basis: one serving, or the serving's grams.
-    setAmount(b === 'serving' ? '1' : servingGrams || '100');
+    // Sensible default amount for the new basis: one serving, or the serving's size.
+    setAmount(b === 'serving' ? '1' : keepSize ? servingGrams || '100' : '100');
   };
 
   const readLabel = async () => {
@@ -123,19 +133,21 @@ export function CustomFoodForm({
         Alert.alert("Couldn't read the label", 'Try again closer and straight on, or type the values.');
         return;
       }
-      setBasis('100g');
+      setBasis(parsed.unit === 'ml' ? '100ml' : '100g');
       const p = parsed.per100g;
       setVals((v) => ({ ...v, calories: show(p.calories), protein: show(p.protein), carbs: show(p.carbs), fat: show(p.fat), fiber: show(p.fiber) }));
       if (parsed.servingGrams) {
         setServingGrams(show(parsed.servingGrams));
         setAmount(show(parsed.servingGrams));
       } else {
+        // No serving in the basis unit: nothing from a previous label or food stays behind.
+        setServingGrams('');
         setAmount('100');
       }
       setNote(
         parsed.basis === 'serving'
-          ? `Read from the label and converted from a ${parsed.servingGrams} g serving to per 100 g. Check the numbers.`
-          : 'Read from the label (per 100 g). Check the numbers.',
+          ? `Read from the label and converted from a ${parsed.servingGrams} ${parsed.unit} serving to per 100 ${parsed.unit}. Check the numbers.`
+          : `Read from the label (per 100 ${parsed.unit}). Check the numbers.`,
       );
     } catch {
       Alert.alert("Couldn't read the label", 'Type the values instead.');
@@ -147,9 +159,9 @@ export function CustomFoodForm({
   const values: Partial<Nutrients> = Object.fromEntries(Object.entries(vals).map(([k, v]) => [k, toNum(v)]));
   const sg = toNum(servingGrams);
   const amt = toNum(amount);
-  const result = customFoodToItem({ name: cleanText(name, 200), basis, servingGrams: sg || undefined, amount: amt, values });
+  const result = customFoodToItem({ name: cleanText(name, 200), basis, servingGrams: basis === '100ml' ? undefined : sg || undefined, servingMl: basis === '100ml' ? sg || undefined : undefined, amount: amt, values });
   // Only warn when we know the weight; per-serving values without grams can't be checked.
-  const implausible = (basis === '100g' || sg > 0) && looksImplausible(result.per100g);
+  const implausible = (basis !== 'serving' || sg > 0) && looksImplausible(result.per100g);
   const macroKcal = kcalFromMacros(values);
   const valid = name.trim().length > 0 && amt > 0 && (toNum(vals.calories) > 0 || macroKcal > 0);
 
@@ -185,7 +197,11 @@ export function CustomFoodForm({
         name: item.name,
         per100g: result.per100g,
         servingGrams: result.servingGrams,
+        servingMl: result.servingMl,
         basis: result.basis,
+        // The package size belongs to the product, so an edit of the name or numbers keeps it.
+        packageGrams: start?.food?.packageGrams,
+        packageMl: start?.food?.packageMl,
         barcode: start?.food?.barcode ?? start?.barcode,
         from: start?.barcode || start?.food?.barcode ? 'barcode' : 'custom',
         lastUsed: new Date().toISOString(),
@@ -249,6 +265,7 @@ export function CustomFoodForm({
               options={[
                 { value: 'serving', label: 'One serving' },
                 { value: '100g', label: '100 g' },
+                { value: '100ml', label: '100 ml' },
               ]}
               value={basis}
               onChange={switchBasis}
@@ -260,10 +277,10 @@ export function CustomFoodForm({
               label="Serving size (optional)"
               value={servingGrams}
               onChangeText={setServingGrams}
-              unit="g"
+              unit={basis === '100ml' ? 'ml' : 'g'}
               placeholder={basis === 'serving' ? 'e.g. 60' : '—'}
             />
-            <NumberField label={amountLabel} value={amount} onChangeText={setAmount} unit={basis === 'serving' ? '×' : 'g'} />
+            <NumberField label={amountLabel} value={amount} onChangeText={setAmount} unit={basis === 'serving' ? '×' : basis === '100ml' ? 'ml' : 'g'} />
           </View>
 
           <View style={styles.grid}>

@@ -1,4 +1,5 @@
 import type { FoodItem } from '../types/log';
+import { withAmount } from './itemNutrition';
 
 /**
  * Rules for when a new recognition result may change the meal on the Log a meal
@@ -47,7 +48,7 @@ export function switchPrimaryDish(
   const oldPrimary = draft.items.find((i) => i.id === primaryId);
   const basePrimary = baseline.items.find((i) => i.id === primaryId);
   const corrected = !!oldPrimary && !!basePrimary && oldPrimary.grams !== basePrimary.grams;
-  const primary: FoodItem = corrected ? { ...standard, grams: oldPrimary.grams, portion: `${oldPrimary.grams} g` } : standard;
+  const primary: FoodItem = corrected ? { ...withAmount(standard, oldPrimary.grams, 'entered') } : standard;
   const others = draft.items.filter((i) => i.id !== primaryId);
   return {
     items: [primary, ...others],

@@ -10,6 +10,8 @@ export type LabelParse = {
   per100g: NutritionFacts;
   /** 'per100' when the label had a per-100 g column, 'serving' when we scaled from the serving size. */
   basis: 'per100' | 'serving';
+  /** What the printed amounts are per: grams, or millilitres for a drink. Never converted between the two. */
+  unit: 'g' | 'ml';
   servingGrams?: number;
 };
 
@@ -38,7 +40,12 @@ export function parseNutritionLabel(text: string): LabelParse | null {
   // Column order comes from the table's own headings only. "Serving size 30 g" is metadata,
   // not a column heading, so it must not count as one.
   const headers: { kind: 'per100' | 'serving'; idx: number }[] = [];
-  for (const m of all.matchAll(/(?:per|\/)\s*100\s*(?:g|ml)\b/g)) headers.push({ kind: 'per100', idx: m.index ?? 0 });
+  const per100Units = new Set<string>();
+  for (const m of all.matchAll(/(?:per|\/)\s*100\s*(g|ml)\b/g)) {
+    headers.push({ kind: 'per100', idx: m.index ?? 0 });
+    per100Units.add(m[1]);
+  }
+  if (per100Units.size > 1) return null; // a label that mixes per 100 g and per 100 ml is ambiguous
   for (const m of all.matchAll(/per\s+(?:serv(?:ing)?|portion)\b|per\s+(?!100(?!\d))\d+(?:[.,]\d+)?\s*(?:g|ml)\b/g)) headers.push({ kind: 'serving', idx: m.index ?? 0 });
   headers.sort((x, y) => x.idx - y.idx);
   const kinds = headers.map((h) => h.kind).filter((k, i, a) => i === 0 || k !== a[i - 1]);
@@ -51,6 +58,9 @@ export function parseNutritionLabel(text: string): LabelParse | null {
   const servingMatch = all.match(/serving\s+size[^\d]*(\d+(?:[.,]\d+)?)\s*(g|ml)\b/) ?? all.match(/\((\d+(?:[.,]\d+)?)\s*(g|ml)\)/);
   const perNMatch = all.match(/per\s+(?!100(?!\d))(\d+(?:[.,]\d+)?)\s*(g|ml)\b/);
   const servingGrams = servingMatch ? toNum(servingMatch[1]) : perNMatch ? toNum(perNMatch[1]) : undefined;
+  const servingUnit = (servingMatch ?? perNMatch)?.[2];
+  // The basis unit comes from the per-100 heading when there is one, otherwise from the serving size.
+  const unit: 'g' | 'ml' = hasPer100 ? (per100Units.has('ml') ? 'ml' : 'g') : servingUnit === 'ml' ? 'ml' : 'g';
 
   const pick = (line: string | undefined, afterKeyword: RegExp): number | undefined => {
     if (!line) return undefined;
@@ -130,6 +140,8 @@ export function parseNutritionLabel(text: string): LabelParse | null {
       fiber: r1(fiber),
     },
     basis,
-    servingGrams,
+    unit,
+    // A serving printed in the other unit (250 g with per 100 ml) is dropped: there is no density to convert it.
+    servingGrams: servingUnit === unit ? servingGrams : undefined,
   };
 }

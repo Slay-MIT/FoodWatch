@@ -77,6 +77,11 @@ export default function LogFoodScreen() {
       name: food.name,
       per100g: { ...ZERO_NUTRIENTS, ...food.per100g },
       servingGrams: food.gramsPerPiece,
+      servingMl: food.servingMl,
+      packageGrams: food.packageGrams,
+      packageMl: food.packageMl,
+      // Stored with the unit its numbers are per, so a drink is never read back as per 100 g.
+      basis: food.defaultUnit === 'ml' ? 'per100ml' : 'per100g',
       barcode: food.barcode,
       from: 'barcode',
       lastUsed: new Date().toISOString(),

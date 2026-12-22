@@ -32,6 +32,9 @@ const FoodItemSchema = z.object({
   ]),
   confidence: z.enum(['low', 'medium', 'high']),
   measure: z.object({ unit: z.enum(['serving', 'ml']), amount: num, per: NutrientsSchema }).optional(),
+  amountOrigin: z.enum(['ai-photo', 'standard', 'fallback', 'saved', 'package', 'entered', 'confirmed', 'measured', 'converted', 'adjusted', 'carried']).optional(),
+  serving: z.object({ label: text(100), amount: num, unit: z.enum(['g', 'ml']), from: z.enum(['usda', 'katori', 'catalog', 'saved', 'package', 'pantry']), sizes: z.boolean().optional() }).optional(),
+  package: z.object({ amount: num, unit: z.enum(['g', 'ml']) }).optional(),
 });
 
 export const ProfileSchema = z.object({
@@ -75,6 +78,8 @@ function repairNutrients(n: unknown): unknown {
 
 const KNOWN_SOURCES = new Set(['usda', 'ai', 'katori', 'manual']);
 const CONFIDENCE = new Set(['low', 'medium', 'high']);
+const SERVING_FROM = new Set(['usda', 'katori', 'catalog', 'saved', 'package', 'pantry']);
+const ORIGINS = new Set(['ai-photo', 'standard', 'fallback', 'saved', 'package', 'entered', 'confirmed', 'measured', 'converted', 'adjusted', 'carried']);
 const MEALS = new Set(['breakfast', 'lunch', 'dinner', 'snack']);
 
 function repairItem(it: unknown): unknown {
@@ -83,6 +88,14 @@ function repairItem(it: unknown): unknown {
   // An amount in servings or ml is repaired like any number; one that is not understood is dropped, never guessed.
   const m = it.measure;
   const measure = isObj(m) && (m.unit === 'serving' || m.unit === 'ml') && isObj(m.per) ? { unit: m.unit, amount: clampNum(m.amount), per: repairNutrients(m.per) } : undefined;
+  const sv = it.serving;
+  const serving =
+    isObj(sv) && typeof sv.label === 'string' && (sv.unit === 'g' || sv.unit === 'ml') && typeof sv.amount === 'number' && sv.amount > 0 && SERVING_FROM.has(String(sv.from))
+      ? { ...sv, label: cut(sv.label, 100), amount: clampNum(sv.amount) }
+      : undefined;
+  const pk = it.package;
+  const pack = isObj(pk) && (pk.unit === 'g' || pk.unit === 'ml') && typeof pk.amount === 'number' && pk.amount > 0 ? { unit: pk.unit, amount: clampNum(pk.amount) } : undefined;
+  const amountOrigin = ORIGINS.has(String(it.amountOrigin)) ? it.amountOrigin : undefined;
   const source = !isObj(it.source)
     ? { kind: 'ai' }
     : it.source.kind === 'usda'
@@ -97,6 +110,9 @@ function repairItem(it: unknown): unknown {
     grams: clampNum(it.grams),
     per100g: repairNutrients(it.per100g),
     measure,
+    serving,
+    package: pack,
+    amountOrigin,
     source,
     // A lost amount is shown as 0 g and flagged, rather than dropping the whole meal.
     confidence: badGrams || !CONFIDENCE.has(String(it.confidence)) ? 'low' : it.confidence,
@@ -216,6 +232,11 @@ const MyFoodSchema = z.object({
   servingGrams: num.optional(),
   /** How the values were entered; absent on foods saved before this field existed (basis unknown). */
   basis: z.enum(['per100g', 'serving', 'per100ml']).optional(),
+  /** Serving size in ml, for a food measured by volume. */
+  servingMl: num.optional(),
+  /** Package size as printed, in the unit its numbers use. Never converted between g and ml. */
+  packageGrams: num.optional(),
+  packageMl: num.optional(),
   barcode: z.string().regex(/^\d{6,14}$/).optional(),
   from: z.enum(['custom', 'barcode']),
   lastUsed: text(40),

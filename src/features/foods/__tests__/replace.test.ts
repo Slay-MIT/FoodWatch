@@ -52,17 +52,17 @@ test('7. cancelling changes nothing: replacement only builds a new item, the dra
 
 test('8. a stale portion description ("1 fillet") is dropped', () => {
   const next = buildReplacement(fish(), chickenFood(), 150);
-  assert.equal(next.portion, '150 g');
   assert.ok(!/fillet|fish/i.test(next.portion));
-  // at exactly the new food's own serving weight its serving label is accurate
-  assert.equal(buildReplacement(fish(), chickenFood(), 85).portion, '1 serving (85 g)');
+  // derived from the new food's own serving (85 g) and the new amount, so text and quantity always agree
+  assert.equal(next.portion, '1.76 servings, 150 g');
+  assert.equal(buildReplacement(fish(), chickenFood(), 85).portion, '1 serving, 85 g');
 });
 
 test('9. different serving basis: grams are what carries over, never the serving count', () => {
   const twoServings = fish({ grams: 200, portion: '2 servings (200 g)' });
   const plan = planReplacementAmount(twoServings, chickenFood());
   assert.deepEqual(plan, { unit: 'g', amount: 200, needsConfirm: false });
-  assert.equal(buildReplacement(twoServings, chickenFood(), plan.amount).portion, '200 g');
+  assert.equal(buildReplacement(twoServings, chickenFood(), plan.amount).portion, '2.35 servings, 200 g');
 });
 
 test('10. unknown serving weight: placeholder grams are not carried; the person must confirm', () => {

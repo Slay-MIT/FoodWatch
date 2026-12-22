@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
+import { itemNutrients } from '../itemNutrition';
 import path from 'node:path';
 
 // Run the REAL logStore / pantryStore / mealLogger against an in-memory storage with injected faults.
@@ -37,8 +38,8 @@ async function setup() {
 }
 const stored = async (s: Awaited<ReturnType<typeof setup>>, day: string) => {
   const raw = s.fake.data.get('foodwatch.log.' + day);
-  const entries = raw ? (JSON.parse(raw) as { items: { grams: number; per100g: { calories: number } }[] }[]) : [];
-  return entries.reduce((n, e) => n + e.items.reduce((m, i) => m + (i.per100g.calories * i.grams) / 100, 0), 0);
+  const entries = raw ? (JSON.parse(raw) as { items: Parameters<typeof itemNutrients>[0][] }[]) : [];
+  return entries.reduce((n, e) => n + e.items.reduce((m, i) => m + itemNutrients(i).calories, 0), 0);
 };
 
 test('exact sequence: uncertain Rice save, then unrelated meal, loses nothing', async () => {

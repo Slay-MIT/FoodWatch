@@ -57,7 +57,19 @@ export const VLM_IMAGE_EDGE = 512;
 /** A dish guess: display name, probability, and the classifier label when it came from the classifier. */
 export type DishGuess = { name: string; prob: number; label?: string };
 export type VlmItem = { name: string; grams: number };
-export type VlmItems = { items: VlmItem[]; totalGrams: number | null };
+export type VlmItems = {
+  items: VlmItem[];
+  totalGrams: number | null;
+  /** Names the model listed more than once (their weights were added together). */
+  repeated?: number;
+};
+
+/** The model's own total_g is a second, unverified opinion: more than 10 % (and 10 g) away from its items is flagged. */
+export function totalDisagrees(sumGrams: number, totalGrams: number | null): boolean {
+  if (totalGrams === null || sumGrams <= 0) return false;
+  const gap = Math.abs(sumGrams - totalGrams);
+  return gap > 10 && gap > 0.1 * Math.max(sumGrams, totalGrams);
+}
 
 /** "chicken_curry" -> "Chicken curry". */
 export function prettyDishName(label: string): string {
@@ -146,15 +158,17 @@ export function parseVlmItems(text: string): VlmItems | null {
     if (!raw.length) return null;
   }
   const merged = new Map<string, VlmItem>();
+  let repeated = 0;
   for (const r of raw) {
     const name = cleanName(r?.name);
     const grams = toGrams(r?.g);
     if (!name || grams === null) continue;
     const key = name.toLowerCase();
     const prev = merged.get(key);
+    if (prev) repeated++;
     merged.set(key, { name: prev?.name ?? name, grams: Math.round((prev?.grams ?? 0) + grams) });
   }
-  return { items: [...merged.values()], totalGrams: total };
+  return { items: [...merged.values()], totalGrams: total, ...(repeated ? { repeated } : {}) };
 }
 
 /** A typical single serving, used when the photo is one dish the VLM couldn't break down. */
@@ -193,7 +207,10 @@ export function mergeAnalysis(dishes: DishGuess[], vlm: VlmItems | null): OnDevi
   const top = dishes[0];
   const sureDish = top && top.prob >= 0.5;
   const vlmItems = vlm?.items ?? [];
-  const confidence: OnDeviceItem['confidence'] = vlmItems.length > 4 ? 'low' : 'medium';
+  // Disagreement between the items and the model's own total is flagged for review; weights are never rescaled to it.
+  const sum = vlmItems.reduce((t, i) => t + i.grams, 0);
+  const disagree = totalDisagrees(sum, vlm?.totalGrams ?? null);
+  const confidence: OnDeviceItem['confidence'] = vlmItems.length > 4 || disagree || (vlm?.repeated ?? 0) > 0 ? 'low' : 'medium';
   const detected = vlmItems.length > 0;
   let items: OnDeviceItem[] = vlmItems.map((it) => ({
     name: prettyDishName(it.name),
@@ -208,11 +225,16 @@ export function mergeAnalysis(dishes: DishGuess[], vlm: VlmItems | null): OnDevi
   }
   const isFood = items.length > 0;
   const title = sureDish ? top.name : items.map((i) => i.name).slice(0, 3).join(', ') || (top?.name ?? '');
+  const review = disagree
+    ? ` The model's total (${Math.round(vlm!.totalGrams!)} g) does not match its foods (${Math.round(sum)} g): check the grams.`
+    : (vlm?.repeated ?? 0) > 0
+      ? ' A food was listed more than once and its weights were added: check the grams.'
+      : '';
   const notes = !isFood
     ? ''
     : sureDish
       ? 'Recognized on this phone. Check the grams; tap a dish suggestion to rename.'
       : 'Recognized on this phone, not sure of the dish. Check the foods and grams.';
-  return { is_food: isFood, title, items, notes, dishes, detected };
+  return { is_food: isFood, title, items, notes: notes + (isFood ? review : ''), dishes, detected };
 }
 

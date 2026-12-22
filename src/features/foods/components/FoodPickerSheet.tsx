@@ -3,7 +3,7 @@ import { KeyboardAvoidingView, Modal, Pressable, ScrollView, StyleSheet, Text, V
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { parseAmount, type AmountUnit } from '../../../lib/amount';
 import { grams as fmtGrams, kcal } from '../../../lib/format';
-import { itemAmount, itemNutrients, measureText } from '../../../lib/itemNutrition';
+import { itemAmount, itemNutrients, measureText, withAmount } from '../../../lib/itemNutrition';
 import type { FoodItem } from '../../../types/log';
 import { Button, Card, NumberField, radius, space, useTheme } from '../../../ui';
 import { buildReplacement, planReplacementAmount, previewReplacement, type ReplacementAmount } from '../replace';
@@ -66,7 +66,7 @@ export function FoodPickerSheet({ visible, current, onClose, onConfirm, onManual
     picked && parsed.ok
       ? current
         ? buildReplacement(current, picked, parsed.value, touched)
-        : { ...picked, ...(picked.measure ? { measure: { ...picked.measure, amount: parsed.value } } : { grams: parsed.value }), portion: parsed.value === itemAmount(picked).amount ? picked.portion : picked.measure ? measureText(picked.measure.unit, parsed.value) : `${Math.round(parsed.value * 10) / 10} g` }
+        : withAmount(picked, parsed.value, touched ? 'entered' : undefined)
       : undefined;
   const unitText = unit === 'serving' ? 'servings' : unit;
   const oldAmountText = current ? current.portion || (current.measure ? measureText(current.measure.unit, current.measure.amount) : fmtGrams(current.grams)) : '';

@@ -101,6 +101,7 @@ export function ItemEditor({ visible, item, onClose }: { visible: boolean; item?
         return;
       }
       setPicked(null);
+      setUnit(parsed.unit); // a label per 100 ml is a drink stocked in ml, never grams
       setManual({
         calories: String(parsed.per100g.calories),
         protein: String(parsed.per100g.protein),
@@ -110,8 +111,8 @@ export function ItemEditor({ visible, item, onClose }: { visible: boolean; item?
       });
       setLabelNote(
         parsed.basis === 'serving'
-          ? `Read from the label and converted from a ${parsed.servingGrams} g serving to per 100 g. Check the numbers.`
-          : 'Read from the label (per 100 g). Check the numbers.',
+          ? `Read from the label and converted from a ${parsed.servingGrams} ${parsed.unit} serving to per 100 ${parsed.unit}. Check the numbers.`
+          : `Read from the label (per 100 ${parsed.unit}). Check the numbers.`,
       );
     } catch {
       Alert.alert("Couldn't read the label", 'Type the values instead.');
@@ -160,8 +161,15 @@ export function ItemEditor({ visible, item, onClose }: { visible: boolean; item?
   const onScanned = (food: BarcodeFood) => {
     setScanning(false);
     setPendingBarcode(null);
+    if (food.servingOnly) {
+      // Its numbers are per serving of unknown weight; a pantry stock is counted by weight or volume.
+      Alert.alert('Not stocked by weight', `${food.name} is saved per serving, with no weight or volume, so it can't be tracked in the pantry. You can still log it in a meal.`);
+      return;
+    }
     pick(food);
-    if (food.packageGrams) setQuantity(String(food.packageGrams));
+    // The package is only used in the unit the food's numbers use: ml for a drink, g otherwise.
+    const pack = food.defaultUnit === 'ml' ? food.packageMl : food.packageGrams;
+    if (pack) setQuantity(String(pack));
     if (food.tags.length === 0) setRole('protein');
   };
 
@@ -216,6 +224,8 @@ export function ItemEditor({ visible, item, onClose }: { visible: boolean; item?
           id: newId(),
           name: name.trim(),
           per100g: { ...ZERO_NUTRIENTS, ...per100g },
+          // Typed per 100 g or per 100 ml, as the pantry unit says; saved with that basis so it scans back correctly.
+          basis: unit === 'ml' ? 'per100ml' : 'per100g',
           barcode: pendingBarcode,
           from: 'barcode',
           lastUsed: new Date().toISOString(),

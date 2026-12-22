@@ -205,7 +205,8 @@ export default function AddMealScreen() {
     const primary = items.find((i) => i.id === primaryId);
     if (!serving || !primary) return;
     const grams = portionGrams(serving.grams, size);
-    setItems(items.map((i) => (i.id === primary.id ? { ...i, grams, portion: portionText(serving, size, grams) } : i)));
+    // A database Small / Medium / Large is a standard serving, never the person's own weighing or a photo guess.
+    setItems(items.map((i) => (i.id === primary.id ? { ...i, grams, portion: portionText(serving, size, grams), amountOrigin: 'standard' } : i)));
   }
 
   /** Corrections would be lost: the person decides. */

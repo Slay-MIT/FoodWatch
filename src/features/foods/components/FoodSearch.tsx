@@ -2,7 +2,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { searchUsdaList } from '../../../lib/usda';
-import type { FoodItem } from '../../../types/log';
+import type { FoodItem, ServingRef } from '../../../types/log';
 import type { Nutrients, NutritionFacts } from '../../../types/nutrition';
 import { radius, space, useTheme } from '../../../ui';
 import { searchCatalog } from '../../pantry/foodCatalog';
@@ -20,6 +20,11 @@ type Row = {
   servingGrams?: number;
   servingLabel?: string;
   basis?: FoodBasis;
+  servingMl?: number;
+  packageGrams?: number;
+  packageMl?: number;
+  servingFrom?: ServingRef['from'];
+  sizes?: boolean;
   source: FoodItem['source'];
   myFood?: MyFood;
 };
@@ -61,6 +66,10 @@ export function FoodSearch({
       per100g: f.per100g,
       servingGrams: f.servingGrams,
       basis: f.basis,
+      servingMl: f.servingMl,
+      packageGrams: f.packageGrams,
+      packageMl: f.packageMl,
+      servingFrom: f.from === 'barcode' ? 'package' : 'saved',
       source: { kind: 'manual', from: f.from },
       myFood: f,
     }));
@@ -73,8 +82,11 @@ export function FoodSearch({
         key: `pantry-${p.id}`,
         name: p.name,
         per100g: p.per100g,
-        servingGrams: p.unit === 'pcs' ? p.gramsPerPiece ?? 100 : undefined,
+        // A piece weight is used only when the pantry item has one; no weight is assumed.
+        servingGrams: p.unit === 'pcs' ? p.gramsPerPiece : undefined,
+        servingLabel: '1 piece',
         basis: p.unit === 'ml' ? 'per100ml' : undefined,
+        servingFrom: 'pantry',
         source: { kind: 'manual', from: 'pantry' },
       }));
     const builtIn: Row[] = searchCatalog(q, 6).map((c) => ({
@@ -82,6 +94,8 @@ export function FoodSearch({
       name: c.name,
       per100g: c.per100g,
       servingGrams: c.gramsPerPiece,
+      servingLabel: '1 piece',
+      servingFrom: 'catalog',
       source: { kind: 'manual', from: 'catalog' },
     }));
     // USDA's table is searched from two letters on; one letter matches thousands of foods.
@@ -91,6 +105,7 @@ export function FoodSearch({
       per100g: u.per100g,
       servingGrams: u.portion?.grams,
       servingLabel: u.portion?.label,
+      servingFrom: 'usda',
       source: { kind: 'usda', fdcId: u.fdcId, description: u.description },
     }));
     const indian: Row[] = searchKatori(q, 4).map((k) => ({
@@ -99,6 +114,8 @@ export function FoodSearch({
       per100g: k.per100g,
       servingGrams: k.servingGrams,
       servingLabel: k.servingLabel.replace(/\s*\(.*\)\s*$/, ''),
+      servingFrom: 'katori',
+      sizes: true,
       source: { kind: 'katori', dish: k.dish },
     }));
     return [

@@ -1,5 +1,5 @@
 import type { LookupOutcome } from '../pantry/openFoodFacts';
-import type { MyFood } from './convert';
+import { quantityKind, type MyFood } from './convert';
 
 /**
  * Barcode lookup shared by every scanner entry (camera or typed digits): a saved food wins, so a
@@ -16,7 +16,7 @@ export async function lookupSavedFirst(
     const { calories, protein, carbs, fat, fiber } = mine.per100g;
     return {
       kind: 'found',
-      food: { id: mine.id, barcode: code, name: mine.name, defaultUnit: 'g', gramsPerPiece: mine.servingGrams, per100g: { calories, protein, carbs, fat, fiber }, tags: [] },
+      food: { id: mine.id, barcode: code, name: mine.name, defaultUnit: mine.basis === 'per100ml' ? 'ml' : 'g', gramsPerPiece: mine.servingGrams, servingMl: mine.servingMl, packageGrams: mine.packageGrams, packageMl: mine.packageMl, servingOnly: quantityKind(mine) === 'serving-unknown' || undefined, per100g: { calories, protein, carbs, fat, fiber }, tags: [] },
     };
   }
   return deps.remote(code);
